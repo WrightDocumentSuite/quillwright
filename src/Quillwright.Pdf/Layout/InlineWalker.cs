@@ -176,7 +176,7 @@ internal sealed class InlineWalker
         switch (Unwrap(anchored))
         {
             case FieldCharacter boundary:
-                if (fields.Boundary(boundary.Kind) is { } computed && visible)
+                if (fields.Boundary(boundary.Kind, boundary.Locked) is { } computed && visible)
                     items.Add(PageField(style, computed, link));
                 break;
 
@@ -387,7 +387,7 @@ internal sealed class InlineWalker
         List<(int, int, SimpleField)> fields = [];
         foreach ((int start, int length, InlineRange range) in paragraph.Ranges)
         {
-            if (range is SimpleField field && FieldTracker.Parse(field.Instruction) is not null)
+            if (range is SimpleField { Locked: false } field && FieldTracker.Parse(field.Instruction) is not null)
                 fields.Add((start, start + length, field));
         }
 

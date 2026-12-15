@@ -6,6 +6,52 @@ Notable changes to Quillwright are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+### Added
+
+- `Quillwright.Pdf` builds linked heading-based tables of contents during export.
+  `document.UpdateTableOfContents()` writes editable entries and page numbers to DOCX.
+- `ChartDataMode.SynchronizeWorkbook` requires synchronized updates of worksheet cells,
+  chart caches and A1 ranges. `ChartOnly` retains the earlier literal-only behavior.
+- Fixed-size edits for ChartEx waterfall, box and whisker, treemap and sunburst charts
+  preserve their parent groups and subtotal positions.
+
+### Changed
+
+- PDF export now requires Inkwright 0.2.0. Upgrade the Word and Excel PDF adapters together when an application uses both.
+- `SetChartData` now synchronizes an embedded XLSX by default. Unsupported linked edits
+  fail before changing either part. Standalone charts still use literals.
+- Chart series retain gaps and bubble sizes when read. PDF export distinguishes clustered,
+  stacked and percentage-stacked columns. Right-aligned page fields stay on the title line
+  when the tab stop lies on the margin.
+
+- File saves infer document or template kind from the extension. `SaveOptions.AsTemplate`
+  selects it for streams. Rendering a template to a stream defaults to a document.
+  File names that conflict with the output kind or macro status are rejected.
+- Search excludes matches touching tracked deletions by default. Set
+  `SearchOptions.IncludeDeletedText` to include them. Only regex replacements expand groups.
+- Table column edits use grid coordinates. Merges retain the contents of the covered
+  cells and reject rectangles that cut through existing cells or vertical merges.
+- Inserting a block twice in the same container or reusing an attached section, row or cell
+  throws. Clone or detach it first.
+
+### Fixed
+
+- File replacement waits for a successful, closed save. Reduced packages retain model
+  pictures and remove relationships to omitted parts.
+- Round trips keep wrapped rows and cells in order. Saving no longer adds paragraphs
+  to live cells, headers, footers or sections. Paragraph clones have independent anchors.
+- Comparing documents keeps consecutive insertions in order and tracks changes to
+  final paragraphs, block controls and referenced note text. Search, field updates and
+  revision resolution visit nested block controls.
+- Rendering fills coincident template anchors once, rejects conflicting overlaps and
+  keeps repeated values literal. Changes to loaded control tags, titles and ids survive.
+- Locked fields keep their cached results. Bookmark references span paragraphs, and
+  appending a document remaps conflicting bookmark names and their direct references.
+- PDF export lays out controls in table cells and reports skipped cell blocks and
+  an unbuilt table of contents to strict export policies.
+
 ## [0.2.6] - 2026-11-09
 
 ### Added
@@ -121,7 +167,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.3...v0.2.4

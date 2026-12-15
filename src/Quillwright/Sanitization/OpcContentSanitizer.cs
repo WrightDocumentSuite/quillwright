@@ -76,10 +76,10 @@ internal abstract class OpcContentSanitizer(ContentCategories remove)
         };
     }
 
-    public (byte[] Package, SanitizeReport Report) Run(byte[] package)
+    public (byte[] Package, SanitizeReport Report) Run(byte[] package, bool removeMissingTargets = false)
     {
         Load(package);
-        RemoveSelectedRelationships();
+        RemoveSelectedRelationships(removeMissingTargets);
         ApplyFormatRules();
         RemoveUnreachableParts();
         RewriteContentTypes();
@@ -189,7 +189,7 @@ internal abstract class OpcContentSanitizer(ContentCategories remove)
         _relationships[source] = list;
     }
 
-    private void RemoveSelectedRelationships()
+    private void RemoveSelectedRelationships(bool removeMissingTargets)
     {
         foreach (List<Relationship> list in _relationships.Values)
         {
@@ -202,10 +202,11 @@ internal abstract class OpcContentSanitizer(ContentCategories remove)
             var removedIds = new Dictionary<string, ContentCategories>(StringComparer.Ordinal);
             foreach (Relationship relationship in list.ToArray())
             {
-                if (relationship.Category == ContentCategories.None)
+                bool missing = removeMissingTargets && !relationship.IsExternal && !_parts.ContainsKey(Resolve(relationship));
+                if (!missing && relationship.Category == ContentCategories.None)
                     continue;
 
-                if ((relationship.Category & remove) == 0)
+                if (!missing && (relationship.Category & remove) == 0)
                 {
                     ReportRetained(
                         relationship.Category,

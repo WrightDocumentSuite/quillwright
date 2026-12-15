@@ -212,19 +212,7 @@ internal partial struct ParagraphEmitter
 
     private readonly void WriteControlProperties(InlineContentControl control)
     {
-        if (control.PropertiesXml is { } properties)
-        {
-            _writer.WriteRawXml(properties);
-        }
-        else
-        {
-            _writer.WriteRaw("<w:sdtPr>"u8);
-            WordXml.Value(_writer, "alias"u8, control.Alias);
-            WordXml.Value(_writer, "tag"u8, control.Tag);
-            WordXml.Value(_writer, "id"u8, control.Id);
-            _writer.WriteRaw("</w:sdtPr>"u8);
-        }
-
+        BodyWriter.WriteControlProperties(_writer, control.PropertiesXml, control.LoadedProperties, control.Tag, control.Alias, control.Id);
         RawXml.Write(_writer, control.EndPropertiesXml);
     }
 

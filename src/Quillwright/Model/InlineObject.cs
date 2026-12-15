@@ -51,6 +51,8 @@ public enum FieldCharKind : byte
 /// </summary>
 public abstract class InlineObject
 {
+    internal virtual InlineObject Copy() => (InlineObject)MemberwiseClone();
+
     /// <summary>The character that stands in for an object with no textual equivalent.</summary>
     public const char Placeholder = '\uFFFC';
 
@@ -241,6 +243,8 @@ public sealed class Picture : InlineObject
 /// </remarks>
 public sealed class AlternateContent : InlineObject
 {
+    internal override InlineObject Copy() => new AlternateContent(Prefix, Content.Copy(), Suffix);
+
     /// <summary>Creates a resolved compatibility block.</summary>
     /// <param name="prefix">Markup up to the start of the selected branch's content.</param>
     /// <param name="content">The modelled content of the selected branch.</param>

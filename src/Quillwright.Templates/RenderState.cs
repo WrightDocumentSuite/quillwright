@@ -10,6 +10,8 @@ internal sealed class RenderState
     private readonly object _model;
     private readonly ITemplateBinder _binder;
     private readonly SortedSet<string> _unresolved = new(StringComparer.Ordinal);
+    private readonly Dictionary<Paragraph, RowContext> _rows = [];
+    private sealed record RowContext(string Collection, object Item, ITemplateBinder Binder);
     private int _filled;
     private int _repeated;
     private int _removed;
@@ -73,37 +75,40 @@ internal sealed class RenderState
     }
 
     /// <summary>Fills every remaining anchor from a model.</summary>
-    public void FillValues(BlockContainer container, object model, ITemplateBinder binder)
+    public void FillValues(BlockContainer container)
     {
         foreach (Paragraph paragraph in container.Blocks.Paragraphs.ToArray())
-            FillParagraph(paragraph, model, binder);
+            FillParagraph(paragraph, _rows.GetValueOrDefault(paragraph));
     }
 
     /// <summary>Fills the anchors of one paragraph, working backwards so offsets stay valid.</summary>
-    public void FillParagraph(Paragraph paragraph, object model, ITemplateBinder binder)
+    private void FillParagraph(Paragraph paragraph, RowContext? row)
     {
         TemplateAnchor[] anchors = [.. TemplateAnchors.Find(paragraph)];
         for (int i = anchors.Length - 1; i >= 0; i--)
         {
             TemplateAnchor anchor = anchors[i];
-            string name = TemplateAnchors.MemberOf(anchor.Name);
-
-            if (binder.TryGetImage(model, name, out TemplateImage image))
-            {
-                InsertPicture(anchor, image);
+            string? collection = TemplateAnchors.CollectionOf(anchor.Name);
+            bool filled = row != null && (collection == null || collection == row.Collection)
+                && TryFill(anchor, row.Item, row.Binder, TemplateAnchors.MemberOf(anchor.Name));
+            if (!filled && collection == null)
+                filled = TryFill(anchor, _model, _binder, anchor.Name);
+            if (filled)
                 _filled++;
-                continue;
-            }
-
-            if (!binder.TryGetText(model, name, out string? value))
-            {
+            else
                 _ = Unresolved(anchor.Name, fallback: true);
-                continue;
-            }
-
-            paragraph.ReplaceText(anchor.Start, anchor.Length, value ?? string.Empty);
-            _filled++;
         }
+    }
+
+    private bool TryFill(TemplateAnchor anchor, object model, ITemplateBinder binder, string name)
+    {
+        if (binder.TryGetImage(model, name, out TemplateImage image))
+            InsertPicture(anchor, image);
+        else if (binder.TryGetText(model, name, out string? value))
+            anchor.Paragraph.ReplaceText(anchor.Start, anchor.Length, value ?? string.Empty);
+        else
+            return false;
+        return true;
     }
 
     private void InsertPicture(TemplateAnchor anchor, TemplateImage image)
@@ -143,8 +148,9 @@ internal sealed class RenderState
             {
                 TableRow clone = row.Clone();
                 table.Rows.Insert(index++, clone);
-                foreach (TableCell cell in clone.Cells)
-                    FillValues(cell, item, rows.Binder);
+                var context = new RowContext(name, item, rows.Binder);
+                foreach (Block block in clone.Cells.SelectMany(static c => c.Blocks))
+                    BindRow(block, context);
                 _repeated++;
             }
         }
@@ -163,27 +169,22 @@ internal sealed class RenderState
 
         foreach (object item in rows.Items)
         {
+            var context = new RowContext(name, item, rows.Binder);
             foreach (Block template in control.Blocks)
             {
                 Block clone = template.Clone();
                 container.Blocks.Insert(index++, clone);
-                if (clone is Paragraph paragraph)
-                    FillParagraph(paragraph, item, rows.Binder);
-                else if (clone is Table table)
-                    FillTable(table, item, rows.Binder);
+                BindRow(clone, context);
             }
 
             _repeated++;
         }
     }
 
-    private void FillTable(Table table, object model, ITemplateBinder binder)
+    private void BindRow(Block block, RowContext context)
     {
-        foreach (TableRow row in table.Rows)
-        {
-            foreach (TableCell cell in row.Cells)
-                FillValues(cell, model, binder);
-        }
+        foreach (Paragraph paragraph in WordDocument.EnumerateParagraphs(block))
+            _rows[paragraph] = context;
     }
 
     /// <summary>The collection a row belongs to, taken from the first dotted placeholder in it.</summary>
@@ -191,7 +192,7 @@ internal sealed class RenderState
     {
         foreach (TableCell cell in row.Cells)
         {
-            foreach (Paragraph paragraph in cell.Blocks.Paragraphs)
+            foreach (Paragraph paragraph in cell.Blocks.SelectMany(WordDocument.EnumerateParagraphs))
             {
                 foreach (TemplateAnchor anchor in TemplateAnchors.Find(paragraph))
                 {

@@ -64,7 +64,20 @@ public static partial class TemplateAnchors
         }
 
         found.Sort(static (left, right) => left.Start.CompareTo(right.Start));
-        return found;
+        var distinct = new List<TemplateAnchor>(found.Count);
+        foreach (TemplateAnchor anchor in found)
+        {
+            if (distinct.Count > 0)
+            {
+                TemplateAnchor previous = distinct[^1];
+                if (previous.Start == anchor.Start && previous.Length == anchor.Length && previous.Name == anchor.Name)
+                    continue;
+                if (previous.Start == anchor.Start || previous.Start + previous.Length > anchor.Start)
+                    throw new InvalidOperationException($"Overlapping template anchors '{previous.Name}' and '{anchor.Name}' at offset {anchor.Start}.");
+            }
+            distinct.Add(anchor);
+        }
+        return distinct;
     }
 
     /// <summary>Returns <see langword="true"/> when a tag marks structure rather than a value.</summary>

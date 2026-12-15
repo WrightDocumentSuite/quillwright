@@ -113,6 +113,7 @@ public static class DocumentComparer
     {
         /// <summary>Beyond this many cells, the dynamic program gives way to replace-whole.</summary>
         private const int LargestAlignment = 4_000_000;
+        private readonly HashSet<(Note, Note)> _comparedNotes = [];
 
         public int Insertions { get; private set; }
 
@@ -123,7 +124,14 @@ public static class DocumentComparer
             List<(BlockCollection List, Block Block)> left =
                 [.. result.Sections.SelectMany(static s => s.Blocks.Select(b => (s.Blocks, b)))];
             List<Block> right = [.. revised.Sections.SelectMany(static s => s.Blocks)];
+            CompareBlocks(left, right, result.Sections.Last.Blocks);
+        }
 
+        private void CompareContents(BlockCollection before, BlockCollection after) =>
+            CompareBlocks([.. before.Select(b => (before, b))], [.. after], before);
+
+        private void CompareBlocks(List<(BlockCollection List, Block Block)> left, List<Block> right, BlockCollection fallback)
+        {
             string[] leftKeys = [.. left.Select(static entry => Signature(entry.Block))];
             string[] rightKeys = [.. right.Select(Signature)];
 
@@ -132,6 +140,7 @@ public static class DocumentComparer
                 switch (op.Kind)
                 {
                     case OperationKind.Match:
+                        CompareNotes(left[op.Left].Block, right[op.Right]);
                         break;
 
                     case OperationKind.Replace:
@@ -148,7 +157,7 @@ public static class DocumentComparer
                             // next original block still to come, or at the very end.
                             (BlockCollection list, int index) = op.Before is { } anchor
                                 ? (left[anchor].List, left[anchor].List.IndexOf(left[anchor].Block))
-                                : (left.Count > 0 ? left[^1].List : result.Sections.Last.Blocks, -1);
+                                : (left.Count > 0 ? left[^1].List : fallback, -1);
 
                             InsertBlock(list, index, right[op.Right]);
                             break;
@@ -158,6 +167,27 @@ public static class DocumentComparer
                         break;
                 }
             }
+        }
+
+        // A note reference occupies one object character regardless of the text in the note.
+        // Pair references in reading order since ids are local to each package.
+        private void CompareNotes(Block before, Block after)
+        {
+            if (result.Footnotes.Count + result.Endnotes.Count == 0)
+                return;
+            foreach ((NoteReference a, NoteReference b) in References(before).Zip(References(after)))
+            {
+                if (a.IsEndnote != b.IsEndnote)
+                    continue;
+                Note? originalNote = (a.IsEndnote ? result.Endnotes : result.Footnotes).FirstOrDefault(n => n.Id == a.Id);
+                Note? revisedNote = (b.IsEndnote ? revised.Endnotes : revised.Footnotes).FirstOrDefault(n => n.Id == b.Id);
+                if (originalNote != null && revisedNote != null && _comparedNotes.Add((originalNote, revisedNote)))
+                    CompareContents(originalNote.Blocks, revisedNote.Blocks);
+            }
+
+            static IEnumerable<NoteReference> References(Block block) =>
+                WordDocument.EnumerateParagraphs(block).SelectMany(static p => p.Objects)
+                    .Select(static a => a.Object).OfType<NoteReference>();
         }
 
         /// <summary>What a block reads as, for alignment. Blocks that read alike align.</summary>
@@ -173,6 +203,16 @@ public static class DocumentComparer
         {
             switch (block)
             {
+                case BlockContentControl control:
+                    control.Change = RevisionRecorder.Control(RevisionKind.Deleted, session);
+                    Deletions++;
+                    foreach (Block child in control.Blocks.ToArray())
+                    {
+                        if (child is Paragraph or Table or BlockContentControl)
+                            DeleteBlock(child);
+                    }
+                    break;
+
                 case Paragraph paragraph:
                     paragraph.Delete();
                     Deletions++;
@@ -212,6 +252,15 @@ public static class DocumentComparer
                 list.Insert(index, copied);
 
             MarkInserted(copied);
+            // At the end the added break belongs between the two paragraphs. Marking
+            // the last pilcrow instead makes Word leave a blank line on rejection.
+            if (index < 0 && copied is Paragraph added && list.Count > 1 &&
+                list[^2] is Paragraph previous && previous.MarkFormat.MarkRevisionXml is null)
+            {
+                previous.MarkFormat = previous.MarkFormat with { MarkRevisionXml = added.MarkFormat.MarkRevisionXml };
+                added.MarkFormat = added.MarkFormat with { MarkRevisionXml = null };
+            }
+
             Insertions++;
         }
 
@@ -219,6 +268,12 @@ public static class DocumentComparer
         {
             switch (block)
             {
+                case BlockContentControl control:
+                    control.Change = RevisionRecorder.Control(RevisionKind.Inserted, session);
+                    foreach (Block child in control.Blocks)
+                        MarkInserted(child);
+                    break;
+
                 case Paragraph paragraph:
                     if (paragraph.TextLength > 0)
                         paragraph.AddRange(session.Create(Model.RevisionKind.Inserted), 0, paragraph.TextLength);
@@ -250,6 +305,12 @@ public static class DocumentComparer
         /// <summary>Two paragraphs that read differently: the difference, word by word.</summary>
         private void ReplaceBlock((BlockCollection List, Block Block) left, Block right)
         {
+            if (left.Block is BlockContentControl before && right is BlockContentControl after)
+            {
+                CompareContents(before.Blocks, after.Blocks);
+                return;
+            }
+
             if (left.Block is not Paragraph original || right is not Paragraph revisedParagraph)
             {
                 // Anything but a pair of paragraphs is recorded whole: the old marked removed
@@ -260,6 +321,7 @@ public static class DocumentComparer
                 return;
             }
 
+            CompareNotes(original, revisedParagraph);
             Token[] leftTokens = Tokenize(original.Text);
             Token[] rightTokens = Tokenize(revisedParagraph.Text);
             string[] leftKeys = [.. leftTokens.Select(t => original.Text.Substring(t.Start, t.Length))];
@@ -267,6 +329,7 @@ public static class DocumentComparer
 
             // Applied back to front, so each edit leaves the offsets before it untouched.
             List<Operation> ops = [.. Align(leftKeys, rightKeys)];
+            int originalEnd = original.TextLength;
             for (int i = ops.Count - 1; i >= 0; i--)
             {
                 Operation op = ops[i];
@@ -294,7 +357,7 @@ public static class DocumentComparer
 
                     case OperationKind.Insert:
                         {
-                            int at = op.Before is { } anchor ? leftTokens[anchor].Start : original.TextLength;
+                            int at = op.Before is { } anchor ? leftTokens[anchor].Start : originalEnd;
                             InsertTokens(original, at, revisedParagraph, rightTokens[op.Right], rightTokens[op.Right]);
                             Insertions++;
                             continue;

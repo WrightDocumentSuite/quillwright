@@ -13,6 +13,43 @@ public class FieldEvaluationTests
 {
     private static readonly FieldUpdateOptions Invariant = new() { Culture = CultureInfo.InvariantCulture };
 
+    [Fact]
+    public async Task LockedFieldsRetainBothTheCacheAndTheDirtyFlag()
+    {
+        WordDocument document = WordDocument.Create();
+        Paragraph complex = document.Sections[0].AddParagraph().AppendField("=2+2", "FIXED");
+        Assert.IsType<FieldCharacter>(complex.Objects.First().Object).Locked = true;
+        document.Sections[0].AddParagraph("FIXED").AddRange(
+            new SimpleField { Instruction = "=2+2", Locked = true, Dirty = true }, 0, 5);
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(document);
+        Assert.Equal(0, loaded.UpdateFields());
+        Field[] fields = [.. loaded.Paragraphs.SelectMany(p => p.Fields())];
+        Assert.Equal(2, fields.Length);
+        Assert.All(fields, f => Assert.True(f.IsLocked && f.Result == "FIXED"));
+        Assert.False(fields[0].IsDirty);
+        Assert.True(fields[1].IsDirty);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BookmarkReferencesUseTheCompleteRangeOrKeepTheirCache(bool complete)
+    {
+        WordDocument document = WordDocument.Create();
+        document.Sections[0].AddParagraph("-FIRST").AddMark(new BookmarkStart { Name = "Terms", Id = 7 }, 1);
+        var control = new BlockContentControl();
+        document.Sections[0].Blocks.Add(control);
+        Paragraph last = control.Content.AddParagraph("SECOND-");
+        if (complete)
+            last.AddMark(new BookmarkEnd { Id = 7 }, 6);
+        document.Sections[0].AddParagraph().AppendField("REF Terms", "cached");
+        Assert.Equal(complete ? 1 : 0, document.UpdateFields());
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(document);
+        Field field = Assert.Single(loaded.Paragraphs.Last().Fields());
+        Assert.Equal(complete ? "FIRST\nSECOND" : "cached", field.Result);
+        Assert.Equal(!complete, field.IsDirty);
+    }
+
     /// <summary>The worked example of §17.16.3.3, bookmarks and all.</summary>
     [Fact]
     public void TheSpecificationsWorkedExample_ComesOutAtTwentyOneAndAHalf()

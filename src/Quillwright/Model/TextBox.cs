@@ -45,6 +45,29 @@ public sealed class Shape : InlineObject
 {
     private static int _generatedDrawingId;
 
+    internal override InlineObject Copy()
+    {
+        var content = new TextBox();
+        content.Blocks.AddRange(Content.Blocks.Select(static block => block.Clone()));
+        return WithContent(content);
+    }
+
+    internal Shape WithContent(TextBox content) => new([.. Fragments], content)
+    {
+        Width = Width,
+        Height = Height,
+        IsInline = IsInline,
+        Anchor = Anchor,
+        Fill = Fill,
+        Direction = Direction,
+        InsetLeft = InsetLeft,
+        InsetTop = InsetTop,
+        InsetRight = InsetRight,
+        InsetBottom = InsetBottom,
+        Outline = Outline,
+        IsLine = IsLine,
+    };
+
     /// <summary>Creates a shape around content that has already been read.</summary>
     /// <param name="fragments">
     /// The verbatim markup, cut at the places the content goes: one piece more than there are

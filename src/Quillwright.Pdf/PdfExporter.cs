@@ -34,6 +34,15 @@ public static class PdfExporter
         PdfExportOptions settings = options ?? PdfExportOptions.Default;
         var pdf = PdfDocument.Create();
         var diagnostics = new PdfExportDiagnostics();
+        var context = new PdfExportContext(document, pdf, settings, diagnostics);
+        if (document.AllContainers.SelectMany(static c => c.Blocks.Paragraphs).Any(p =>
+            !context.Contents.Replaces(p) &&
+            p.AsSpan().Contains(FieldExtensions.TableOfContentsPlaceholder, StringComparison.Ordinal) &&
+            p.Fields().Any(static f => f.Name == "TOC" && f.HasResult && f.Result == FieldExtensions.TableOfContentsPlaceholder)))
+        {
+            diagnostics.Add(PdfExportWarningKind.ContentSkipped,
+                "The table of contents still contains the update prompt. Populate its entries before export.", "toc");
+        }
         if (document.Comments.Count > 0 && !settings.IncludeComments)
         {
             diagnostics.Add(
@@ -43,7 +52,6 @@ public static class PdfExporter
                 "comments");
         }
 
-        var context = new PdfExportContext(document, pdf, settings, diagnostics);
         var fields = new PageFieldResolver(diagnostics);
 
         (IReadOnlyList<ComposedPage> pages, PageComposer composer) = ComposeUntilStable(context, fields);
@@ -79,7 +87,7 @@ public static class PdfExporter
     /// bookmarks had pages. One repeat is enough in practice and is capped at one on purpose: a
     /// document whose length oscillates would otherwise never settle.
     /// </summary>
-    private static (IReadOnlyList<ComposedPage> Pages, PageComposer Composer) ComposeUntilStable(
+    internal static (IReadOnlyList<ComposedPage> Pages, PageComposer Composer) ComposeUntilStable(
         PdfExportContext context, PageFieldResolver fields)
     {
         var composer = new PageComposer(context, fields);

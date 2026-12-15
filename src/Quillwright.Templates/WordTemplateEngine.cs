@@ -116,7 +116,7 @@ public static class WordTemplateEngine
 
         WordDocument document = await WordDocument.LoadAsync(template, loadOptions, cancellationToken).ConfigureAwait(false);
         TemplateResult result = Render(document, model);
-        await document.SaveAsync(output, saveOptions, cancellationToken).ConfigureAwait(false);
+        await document.SaveAsync(output, (saveOptions ?? SaveOptions.Default).WithDefaultKind(false), cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -144,7 +144,7 @@ public static class WordTemplateEngine
 
         WordDocument document = await WordDocument.LoadAsync(template, loadOptions, cancellationToken).ConfigureAwait(false);
         TemplateResult result = Render(document, model, binder);
-        await document.SaveAsync(output, saveOptions, cancellationToken).ConfigureAwait(false);
+        await document.SaveAsync(output, (saveOptions ?? SaveOptions.Default).WithDefaultKind(false), cancellationToken).ConfigureAwait(false);
         return result;
     }
 
@@ -169,15 +169,27 @@ public static class WordTemplateEngine
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(binder);
 
-        var state = new RenderState(document, model, binder);
-        foreach (BlockContainer container in document.AllContainers.ToArray())
-            state.ExpandRepeats(container);
+        // Only fields and range tags can overlap another anchor. Validate them before
+        // expanding any rows or changing the first paragraph of an in-place render.
+        BlockContainer[] original = [.. document.AllContainers];
+        foreach (Paragraph paragraph in original.SelectMany(static c => c.Blocks.Paragraphs))
+        {
+            if (paragraph.RangeList != null || paragraph.ObjectList != null)
+                _ = TemplateAnchors.Find(paragraph);
+        }
 
-        foreach (BlockContainer container in document.AllContainers.ToArray())
+        var state = new RenderState(document, model, binder);
+        foreach (BlockContainer container in original)
+        {
+            if (container.Document == document)
+                state.ExpandRepeats(container);
+        }
+
+        foreach (BlockContainer container in document.AllContainers.Reverse().ToArray())
             state.ResolveConditions(container);
 
         foreach (BlockContainer container in document.AllContainers.ToArray())
-            state.FillValues(container, model, binder);
+            state.FillValues(container);
 
         return state.ToResult();
     }

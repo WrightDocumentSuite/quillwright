@@ -147,7 +147,7 @@ internal sealed partial class LineBreaker
     }
 
     /// <summary>What the estimate of a page field should be; supplied by the composer.</summary>
-    public required Func<PageFieldKind, ListNumberFormat, string?, string> EstimateField { get; init; }
+    public required Func<PageFieldKind, ListNumberFormat, string?, bool, string> EstimateField { get; init; }
 
     /// <summary>Starts a fresh row, fitted to whatever floats over the place it will sit.</summary>
     private void StartLine()
@@ -258,6 +258,12 @@ internal sealed partial class LineBreaker
     /// jump is placed at the stop and corrected once the content is in.
     /// </summary>
     private readonly record struct PendingTab(int Index, double TabStart, double Target, TabAlignment Alignment);
+
+    // At a right tab the cursor is temporarily at the right edge. The text will grow
+    // to the left until it reaches the preceding text, including a computed PAGEREF.
+    private bool Overflows(double width) =>
+        (_pending is { Alignment: TabAlignment.Right } stop ? stop.TabStart + (_x - stop.Target) : _x)
+            + width > _line.AvailableWidth;
 
     /// <summary>Corrects the jump of a tab now that the text after it has been measured.</summary>
     private void ResolveTab()
@@ -378,7 +384,7 @@ internal sealed partial class LineBreaker
             double core = item.Style.Measure(segment.AsSpan().TrimEnd(' '));
             double reserve = soft ? item.Style.Measure("-") : 0;
 
-            if (_x + core + reserve > _line.AvailableWidth && !_line.IsEmpty)
+            if (Overflows(core + reserve) && !_line.IsEmpty)
             {
                 if (SplitAtHyphen(segment, item) is { } rest)
                 {

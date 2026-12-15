@@ -19,12 +19,15 @@ internal sealed class PdfExportContext
         Pdf = pdf;
         Options = options;
         Diagnostics = diagnostics;
+        Contents = new Layout.ContentsPlan(source, options.UpdatePageFields && options.UpdateTableOfContents);
         Fonts = new FontMap(pdf, options, diagnostics);
         Hyphenation = Layout.Hyphenator.Create(source, options, diagnostics);
     }
 
     /// <summary>The document being rendered.</summary>
     public WordDocument Source { get; }
+
+    internal Layout.ContentsPlan Contents { get; }
 
     /// <summary>The document being produced.</summary>
     public PdfDocument Pdf { get; }

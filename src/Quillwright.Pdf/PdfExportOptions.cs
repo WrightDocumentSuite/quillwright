@@ -64,6 +64,12 @@ public sealed class PdfExportOptions
     public bool UpdatePageFields { get; set; } = true;
 
     /// <summary>
+    /// Rebuild supported heading-based TOCs for this render. Disable to retain the saved entries.
+    /// Turning off <see cref="UpdatePageFields"/> also disables generation.
+    /// </summary>
+    public bool UpdateTableOfContents { get; set; } = true;
+
+    /// <summary>
     /// Whether <c>w:lastRenderedPageBreak</c> hints saved by Word are used to reproduce the
     /// source pagination.  These hints are especially useful for long fixed-layout tables;
     /// turn this off after substantial editing so stale hints do not force old page boundaries.

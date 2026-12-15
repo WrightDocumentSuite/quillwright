@@ -111,7 +111,7 @@ internal sealed class TableLayouter
     {
         foreach (TableCell cell in row.Cells)
         {
-            foreach (Paragraph paragraph in cell.Blocks.Paragraphs)
+            foreach (Paragraph paragraph in PageComposer.Expand(cell.Blocks).OfType<Paragraph>())
             {
                 foreach ((int offset, InlineObject value) in paragraph.Objects)
                 {
@@ -193,7 +193,7 @@ internal sealed class TableLayouter
         try
         {
             double longest = 0;
-            foreach (Block block in cell.Blocks)
+            foreach (Block block in PageComposer.Expand(cell.Blocks))
             {
                 if (block is not Paragraph paragraph)
                     continue;
@@ -226,7 +226,7 @@ internal sealed class TableLayouter
 
             length = Math.Max(1, length - cell.Padding.Top - cell.Padding.Bottom);
 
-            foreach (Block block in cell.Source.Blocks)
+            foreach (Block block in PageComposer.Expand(cell.Source.Blocks))
             {
                 switch (block)
                 {
@@ -242,6 +242,7 @@ internal sealed class TableLayouter
                         break;
 
                     default:
+                        ReportSkipped(block);
                         break;
                 }
             }
@@ -255,7 +256,7 @@ internal sealed class TableLayouter
     {
         List<BlockBox> content = [];
 
-        foreach (Block block in cell.Blocks)
+        foreach (Block block in PageComposer.Expand(cell.Blocks))
         {
             switch (block)
             {
@@ -271,18 +272,24 @@ internal sealed class TableLayouter
 
                 case Table:
                     _context.Diagnostics.Add(
-                        PdfExportWarningKind.LayoutApproximated,
+                        PdfExportWarningKind.ContentSkipped,
                         $"Tables nested more than {MaxNesting} deep are not laid out.",
                         "nesting");
                     break;
 
                 default:
+                    ReportSkipped(block);
                     break;
             }
         }
 
         return content;
     }
+
+    private void ReportSkipped(Block block) => _context.Diagnostics.Add(
+        PdfExportWarningKind.ContentSkipped,
+        $"A table cell contains an unsupported block ({block.GetType().Name}).",
+        "cell-block");
 
     /// <summary>Finds how far down a merged cell reaches and gives it those rows.</summary>
     private void Merge(TableBox box, Table table)
@@ -465,7 +472,7 @@ internal sealed class TableLayouter
         _rehearse(true);
         try
         {
-            foreach (Paragraph paragraph in cell.Blocks.Paragraphs)
+            foreach (Paragraph paragraph in PageComposer.Expand(cell.Blocks).OfType<Paragraph>())
             {
                 ParagraphBox wide = _layouter.Layout(paragraph, Math.Max(available, 1));
                 foreach (LineBox line in wide.Lines)

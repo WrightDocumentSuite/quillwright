@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Quillwright.Diagnostics;
 using Quillwright.Model;
 using Quillwright.Styles;
@@ -21,7 +23,7 @@ namespace Quillwright.Editing;
 /// it, because a dangling relationship would make Word repair the file.
 /// </para>
 /// </remarks>
-internal sealed class DocumentMerger
+internal sealed partial class DocumentMerger
 {
     private readonly WordDocument _target;
     private readonly WordDocument _source;
@@ -33,12 +35,71 @@ internal sealed class DocumentMerger
     private readonly Dictionary<int, int> _comments = [];
     private readonly Dictionary<HeaderFooter, HeaderFooter> _headers = [];
     private readonly int _bookmarkShift;
+    private readonly Dictionary<string, string> _bookmarkNames = new(StringComparer.OrdinalIgnoreCase);
 
     private DocumentMerger(WordDocument target, WordDocument source)
     {
         _target = target;
         _source = source;
         _bookmarkShift = MaxBookmarkId(target) + 1;
+        ReserveBookmarkNames(target, source);
+    }
+
+    private void ReserveBookmarkNames(WordDocument target, WordDocument source)
+    {
+        static IEnumerable<string> Names(WordDocument document) => document.AllContainers
+            .SelectMany(static c => c.Blocks.Paragraphs).SelectMany(static p => p.Marks)
+            .Select(static m => m.Mark).OfType<BookmarkStart>().Select(static m => m.Name);
+
+        var existing = new HashSet<string>(Names(target), StringComparer.OrdinalIgnoreCase);
+        if (existing.Count == 0)
+            return;
+
+        // Reserve even the names that arrive later. A reference can precede its bookmark.
+        var imported = new HashSet<string>(Names(source), StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
+        used.UnionWith(imported);
+        foreach (string name in imported.Where(existing.Contains))
+        {
+            for (int i = 2; ; i++)
+            {
+                string suffix = "_" + i.ToString(CultureInfo.InvariantCulture);
+                string candidate = name[..Math.Min(name.Length, 40 - suffix.Length)] + suffix;
+                if (!used.Add(candidate))
+                    continue;
+                _bookmarkNames.Add(name, candidate);
+                break;
+            }
+        }
+    }
+
+    // Rewrite the operand alone, leaving quoting, switches, field formatting and caches intact.
+    [GeneratedRegex(@"^\s*(?:(?:REF|PAGEREF|NOTEREF)\s+|HYPERLINK\s+\\l\s+|TOC\s+\\b\s+)""?(?<name>[^\s""\\]+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BookmarkOperand();
+
+    private string RemapInstruction(string instruction)
+    {
+        if (_bookmarkNames.Count == 0)
+            return instruction;
+        Group operand = BookmarkOperand().Match(instruction).Groups["name"];
+        return operand.Success && _bookmarkNames.TryGetValue(operand.Value, out string? renamed)
+            ? string.Concat(instruction.AsSpan(0, operand.Index), renamed, instruction.AsSpan(operand.Index + operand.Length))
+            : instruction;
+    }
+
+    private void RemapComplexFields(Paragraph paragraph)
+    {
+        if (_bookmarkNames.Count == 0)
+            return;
+        foreach (Field field in paragraph.Fields().Where(static f => !f.IsSimple).OrderByDescending(static f => f.BeginOffset))
+        {
+            int start = field.BeginOffset + 1;
+            int end = field.HasResult ? field.SeparateOffset : field.EndOffset;
+            Group operand = BookmarkOperand().Match(paragraph.AsSpan()[start..end].ToString()).Groups["name"];
+            if (operand.Success && _bookmarkNames.TryGetValue(operand.Value, out string? renamed))
+                paragraph.ReplaceTextCore(start + operand.Index, operand.Length, renamed, null);
+        }
     }
 
     /// <summary>Appends the content of a document to another.</summary>
@@ -165,6 +226,8 @@ internal sealed class DocumentMerger
                         Alias = control.Alias,
                         Id = control.Id,
                         PropertiesXml = control.PropertiesXml,
+                        LoadedProperties = control.LoadedProperties,
+                        Change = control.Change,
                         EndPropertiesXml = control.EndPropertiesXml,
                     };
 
@@ -213,6 +276,11 @@ internal sealed class DocumentMerger
                             fixedBlocks.Add(nested);
                             break;
 
+                        case BlockContentControl or AlternateContentBlock:
+                            if (Copy(block) is { } copied)
+                                fixedBlocks.Add(copied);
+                            break;
+
                         case RawBlock raw when LeansOnPackage(raw.Xml):
                             Leave("a preserved block inside a table cell that points into the source package");
                             break;
@@ -223,7 +291,7 @@ internal sealed class DocumentMerger
                     }
                 }
 
-                if (fixedBlocks.Count != cell.Blocks.Count)
+                if (!fixedBlocks.SequenceEqual(cell.Blocks))
                 {
                     cell.Blocks.Clear();
                     foreach (Block block in fixedBlocks)
@@ -250,6 +318,7 @@ internal sealed class DocumentMerger
         });
 
         paragraph.RewriteAnchors(CopyObject, CopyMark, CopyRange);
+        RemapComplexFields(paragraph);
     }
 
     private InlineObject? CopyObject(InlineObject value)
@@ -331,13 +400,8 @@ internal sealed class DocumentMerger
                     FormFieldXml = field.FormFieldXml,
                 };
 
-            case MathObject math when math.OriginalXml is { } markup:
-                // Re-reading the markup gives the target a tree of its own; sharing one tree
-                // between two documents would let an edit in either show up in both.
-                return Formats.OfficeMathReader.Parse(markup) ?? value;
-
             default:
-                return value;
+                return value.Copy();
         }
     }
 
@@ -355,17 +419,7 @@ internal sealed class DocumentMerger
         var content = new TextBox();
         CopyBlocks(shape.Content.Blocks, content.Blocks);
 
-        return new Shape([.. shape.Fragments], content)
-        {
-            Width = shape.Width,
-            Height = shape.Height,
-            IsInline = shape.IsInline,
-            Anchor = shape.Anchor,
-            Fill = shape.Fill,
-            Direction = shape.Direction,
-            Outline = shape.Outline,
-            IsLine = shape.IsLine,
-        };
+        return shape.WithContent(content);
     }
 
     private InlineMark? CopyMark(InlineMark mark) => mark switch
@@ -373,7 +427,7 @@ internal sealed class DocumentMerger
         BookmarkStart start => new BookmarkStart
         {
             Id = start.Id + _bookmarkShift,
-            Name = start.Name,
+            Name = _bookmarkNames.GetValueOrDefault(start.Name, start.Name),
             ColumnFirst = start.ColumnFirst,
             ColumnLast = start.ColumnLast,
         },
@@ -391,14 +445,14 @@ internal sealed class DocumentMerger
             // The relationship id stays behind: it names a relationship of the source part,
             // and the target's writer makes its own from the URL.
             Url = link.Url,
-            Anchor = link.Anchor,
+            Anchor = link.Url == null && link.Anchor is { } anchor ? _bookmarkNames.GetValueOrDefault(anchor, anchor) : link.Anchor,
             Tooltip = link.Tooltip,
             TargetFrame = link.TargetFrame,
             AddToHistory = link.AddToHistory,
         },
         SimpleField field => new SimpleField
         {
-            Instruction = field.Instruction,
+            Instruction = RemapInstruction(field.Instruction),
             Dirty = field.Dirty,
             Locked = field.Locked,
             Attributes = field.Attributes,
@@ -419,6 +473,7 @@ internal sealed class DocumentMerger
             Alias = control.Alias,
             Id = control.Id,
             PropertiesXml = control.PropertiesXml,
+            LoadedProperties = control.LoadedProperties,
             EndPropertiesXml = control.EndPropertiesXml,
         },
         _ => range,
@@ -624,7 +679,7 @@ internal sealed class DocumentMerger
     private static int MaxBookmarkId(WordDocument document)
     {
         int max = 0;
-        foreach (Paragraph paragraph in document.Paragraphs)
+        foreach (Paragraph paragraph in document.AllContainers.SelectMany(static c => c.Blocks.Paragraphs))
         {
             foreach ((_, InlineMark mark) in paragraph.Marks)
             {

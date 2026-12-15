@@ -30,16 +30,17 @@ internal sealed class FieldTracker
 
     /// <summary>Notes a field boundary and reports the field that just became computable.</summary>
     /// <param name="boundary">The boundary met.</param>
+    /// <param name="locked">Whether the begin character locks the cached result.</param>
     /// <returns>
     /// The field to print in place of the cached result, or <see langword="null"/> when the result
     /// itself should print.
     /// </returns>
-    public PageField? Boundary(FieldCharKind boundary)
+    public PageField? Boundary(FieldCharKind boundary, bool locked = false)
     {
         switch (boundary)
         {
             case FieldCharKind.Begin:
-                _open.Push(new State());
+                _open.Push(new State { Locked = locked });
                 return null;
 
             case FieldCharKind.Separate when _open.Count > 0:
@@ -47,7 +48,7 @@ internal sealed class FieldTracker
                     State state = _open.Peek();
                     state.InResult = true;
 
-                    if (!_compute || Parse(state.Instruction.ToString()) is not { } field)
+                    if (!_compute || state.Locked || Parse(state.Instruction.ToString()) is not { } field)
                         return null;
 
                     state.Suppressed = true;
@@ -176,6 +177,8 @@ internal sealed class FieldTracker
         public System.Text.StringBuilder Instruction { get; } = new();
 
         public bool InResult { get; set; }
+
+        public bool Locked { get; init; }
 
         public bool Suppressed { get; set; }
     }

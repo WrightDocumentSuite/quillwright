@@ -202,15 +202,18 @@ spider-web polygons with radial axes, and pies and doughnuts as
 wedges, in the accent colours Office uses, with the title over the plot and a legend under it.
 Every other kind keeps its space and says in the diagnostics that it was not drawn — a surface
 plot drawn as a bar chart would be worse than nothing. Nothing about the chart part's own
-styling is read.
+styling is read. Column charts distinguish clustered, stacked and percentage-stacked groups.
+Missing values keep their category positions. Bubble charts use the cached size of each point.
+Extended charts (ChartEx) require a supported fallback image. A successful workbook update
+does not create a new fallback image.
 
-**Fields.** `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `PAGEREF` are computed against the
-pagination the export itself produced; every other field prints the result the producer
-cached. Field instructions never print. `PAGEREF` is what a Word-built table of contents
-prints its numbers with, so the TOC in the PDF shows where headings actually landed — the
-entry list itself is still the cached one, because which headings a TOC lists is a field Word
-recomputes, not a layout question. A `PAGEREF` whose bookmark is nowhere prints the error Word
-prints and is named in the diagnostics; the `\p` form ("above", "below") keeps its cache.
+**Fields.** `PAGE`, `NUMPAGES`, `SECTIONPAGES` and `PAGEREF` use the export's pagination.
+Heading-based tables of contents are built before measuring the body. The temporary entries
+and bookmarks are discarded after export. Set `PdfExportOptions.UpdateTableOfContents` to
+`false` to keep the saved entries while updating their page numbers. To save the entries to
+DOCX, use [UpdateTableOfContents](fields.md#a-table-of-contents-with-page-numbers).
+Other fields print their saved result. Instructions never print. A missing `PAGEREF` target
+prints Word's error and produces a diagnostic. The `\p` form ("above", "below") keeps its cache.
 `PdfExportOptions.UpdatePageFields` turns all of this off, printing every cache as Word left
 it. A blind first estimate of a `PAGEREF` triggers the same single recomposition an unstable
 `NUMPAGES` does, so the widths the lines were measured with match what is printed.
@@ -340,6 +343,12 @@ PdfUaProfile.Declare(pdf, PdfUaConformance.Ua1, title);
 ```
 
 ## What is not laid out
+
+The renderer expands content controls and selected compatibility branches in ordinary
+and rotated table cells. Unsupported cell blocks and tables beyond the nesting limit
+raise `ContentSkipped`. The update prompt created by `AppendTableOfContents()` also
+counts as an omission until the field has entries. With `RefuseWhen = PdfExportRefusal.Omissions`
+these cases stop export before a file is written.
 
 These are refusals rather than omissions: each one is reported in the diagnostics rather than
 being approximated into something that looks right and is not.

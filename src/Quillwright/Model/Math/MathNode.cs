@@ -13,6 +13,8 @@ namespace Quillwright.Model;
 /// </remarks>
 public abstract class MathNode
 {
+    internal virtual MathNode Copy() => (MathNode)MemberwiseClone();
+
     /// <summary>The node as a line of text, with the structure spelled out rather than drawn.</summary>
     public abstract string GetText();
 
@@ -36,6 +38,8 @@ public abstract class MathNode
 /// </summary>
 public sealed class MathElement
 {
+    internal MathElement Copy() => new([.. Nodes.Select(static n => n.Copy())]);
+
     /// <summary>Creates an empty argument.</summary>
     public MathElement()
     {

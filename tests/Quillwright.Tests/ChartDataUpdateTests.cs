@@ -47,7 +47,7 @@ public class ChartDataUpdateTests
         ChartSeries series = Assert.Single(chart.Series);
         Assert.Equal("Revenue", series.Name);
         Assert.Equal(["Q1", "Q2", "Q3"], series.Categories);
-        Assert.Equal([10.5, 30], series.Values);
+        Assert.Equal([10.5, null, 30], series.Values);
     }
 
     /// <summary>

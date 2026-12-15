@@ -124,6 +124,9 @@ internal static partial class DocxLoader
 
         if (document.Styles.Count == 0)
             document.Styles = Styles.StyleSheet.CreateDefault();
+
+        foreach (BlockContainer container in document.AllContainers)
+            BodyReader.RestoreControlChanges(container.Blocks);
         return document;
     }
 
@@ -135,7 +138,7 @@ internal static partial class DocxLoader
     {
         foreach ((string path, byte[] content) in preserved.Parts.OrderBy(static part => part.Key, StringComparer.Ordinal))
         {
-            if (preserved.ContentTypes.GetContentType(path) != DocxSchema.ContentTypeChart)
+            if (preserved.ContentTypes.GetContentType(path) is not (DocxSchema.ContentTypeChart or DocxSchema.ContentTypeChartEx))
                 continue;
 
             try

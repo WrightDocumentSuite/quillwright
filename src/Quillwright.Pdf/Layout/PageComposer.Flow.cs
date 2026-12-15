@@ -13,7 +13,7 @@ internal sealed partial class PageComposer
     /// </summary>
     private void Flow(IEnumerable<Block> blocks)
     {
-        List<Block> list = [.. Expand(blocks)];
+        List<Block> list = [.. _context.Contents.Project(Expand(blocks))];
         ParagraphBox? previous = null;
 
         for (int index = 0; index < list.Count;)
@@ -83,7 +83,7 @@ internal sealed partial class PageComposer
     /// Flattens the blocks a wrapper holds — a content control, or the branch of a compatibility
     /// block this version selected — which are laid out exactly as if the wrapper were not there.
     /// </summary>
-    private static IEnumerable<Block> Expand(IEnumerable<Block> blocks)
+    internal static IEnumerable<Block> Expand(IEnumerable<Block> blocks)
     {
         foreach (Block block in blocks)
         {

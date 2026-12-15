@@ -11,6 +11,47 @@ public sealed class StrictExportTests
 {
     private const string MissingFamily = "No Such Family Anywhere";
 
+    [Fact]
+    public void LockedPageFieldsUseTheirSavedValues()
+    {
+        WordDocument document = WordDocument.Create();
+        Paragraph complex = document.Sections[0].AddParagraph().AppendField("PAGE", "FIRST");
+        Assert.IsType<FieldCharacter>(complex.Objects.First().Object).Locked = true;
+        document.Sections[0].AddParagraph("SECOND").AddRange(new SimpleField { Instruction = "PAGE", Locked = true }, 0, 6);
+        using Rendered rendered = Rendered.Of(document);
+        Assert.Contains("FIRST", rendered.Text(), StringComparison.Ordinal);
+        Assert.Contains("SECOND", rendered.Text(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CellControlsRenderAndUnknownBlocksTriggerRefusal(bool turned)
+    {
+        WordDocument document = WordDocument.Create();
+        TableCell cell = document.Sections[0].AddTable(1, 1)[0, 0];
+        if (turned)
+            cell.Format = cell.Format with { TextDirection = Styles.TextDirection.TopToBottomRightToLeft };
+        var control = new BlockContentControl();
+        cell.Blocks.Clear();
+        cell.Blocks.Add(control);
+        control.Content.AddParagraph("DUEPAYMENT");
+        var options = new PdfExportOptions { RefuseWhen = PdfExportRefusal.Omissions };
+        using Rendered rendered = Rendered.Of(document, options);
+        Assert.Equal("DUEPAYMENT", string.Concat(rendered.Letters().Select(letter => letter.Text)));
+        control.Blocks.Add(new RawBlock("<w:customXml/>"));
+        Assert.Throws<PdfExportRefusedException>(() => PdfExporter.Render(document, options));
+    }
+
+    [Fact]
+    public void AnUnbuiltContentsFieldIsAnOmission()
+    {
+        WordDocument document = WordDocument.Create();
+        document.Sections[0].AddParagraph().AppendTableOfContents();
+        var options = new PdfExportOptions { RefuseWhen = PdfExportRefusal.Omissions };
+        Assert.Throws<PdfExportRefusedException>(() => PdfExporter.Render(document, options));
+    }
+
     private static WordDocument WithUnrenderableBlock()
     {
         WordDocument document = WordDocument.Create();

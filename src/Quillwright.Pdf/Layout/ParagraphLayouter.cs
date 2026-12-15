@@ -33,7 +33,7 @@ internal sealed class ParagraphLayouter
     }
 
     /// <summary>How a page field should be measured before pagination has settled.</summary>
-    public required Func<PageFieldKind, ListNumberFormat, string?, string> EstimateField { get; init; }
+    public required Func<PageFieldKind, ListNumberFormat, string?, bool, string> EstimateField { get; init; }
 
     /// <summary>Content to put at the start of the first line, such as a list marker.</summary>
     public Func<Paragraph, ParagraphFormat, IReadOnlyList<InlineItem>?>? Prefix { get; init; }

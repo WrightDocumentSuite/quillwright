@@ -39,6 +39,7 @@ internal static class WordOracle
             application = Activator.CreateInstance(Type.GetTypeFromProgID("Word.Application")!);
             Set(application!, "Visible", false);
             Set(application!, "DisplayAlerts", 0);
+            Set(application!, "AutomationSecurity", 3);
 
             documents = Get(application!, "Documents");
             opened = Invoke(documents!, "Open", path, false, true, false);

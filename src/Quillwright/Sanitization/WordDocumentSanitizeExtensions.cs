@@ -1,3 +1,5 @@
+using Quillwright.Diagnostics;
+using Quillwright.IO;
 using Quillwright.Model;
 
 namespace Quillwright.Sanitization;
@@ -11,17 +13,21 @@ public static class WordDocumentSanitizeExtensions
     /// <param name="remove">What to leave out.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns>What was left out and what was kept.</returns>
-    public static async ValueTask<SanitizeReport> SaveSanitizedAsync(
+    public static ValueTask<SanitizeReport> SaveSanitizedAsync(
         this WordDocument document,
         Stream stream,
         ContentCategories remove,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        WriteSanitizedAsync(document, stream, remove, SaveOptions.Default, cancellationToken);
+
+    private static async ValueTask<SanitizeReport> WriteSanitizedAsync(
+        WordDocument document, Stream stream, ContentCategories remove, SaveOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(stream);
 
         using var buffer = new MemoryStream();
-        await document.SaveAsync(buffer, cancellationToken: cancellationToken).ConfigureAwait(false);
+        await document.SaveAsync(buffer, options, cancellationToken).ConfigureAwait(false);
 
         (byte[] package, SanitizeReport report) = new DocxContentSanitizer(remove).Run(buffer.ToArray());
         await stream.WriteAsync(package, cancellationToken).ConfigureAwait(false);
@@ -41,10 +47,14 @@ public static class WordDocumentSanitizeExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(document);
+        SaveOptions options = SaveOptions.Default.ForPath(path, document.IsMacroEnabled && !remove.HasFlag(ContentCategories.Macros));
 
-        using var buffer = new MemoryStream();
-        SanitizeReport report = await document.SaveSanitizedAsync(buffer, remove, cancellationToken).ConfigureAwait(false);
-        await File.WriteAllBytesAsync(path, buffer.ToArray(), cancellationToken).ConfigureAwait(false);
-        return report;
+        SanitizeReport? report = null;
+        await AtomicFile.WriteAsync(path, async (stream, token) =>
+        {
+            report = await WriteSanitizedAsync(document, stream, remove, options, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        return report!;
     }
 }

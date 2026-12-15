@@ -108,6 +108,9 @@ public static class FieldEvaluator
     /// </remarks>
     public static bool Update(this Field field, FieldUpdateOptions? options = null)
     {
+        if (field.IsLocked)
+            return false;
+
         FieldInstruction instruction = FieldInstruction.Parse(field.Instruction);
         if (field.HasResult && Evaluate(instruction, field, options ?? FieldUpdateOptions.Default) is { } result)
         {

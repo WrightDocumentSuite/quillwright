@@ -66,6 +66,9 @@ public readonly struct Field
     /// <summary>Whether the field has somewhere to put a result at all.</summary>
     public bool HasResult => IsSimple || SeparateOffset >= 0;
 
+    /// <summary>Whether automatic updates must leave the cached result alone.</summary>
+    public bool IsLocked => _simple?.Locked ?? (Paragraph.ObjectAt(BeginOffset) is FieldCharacter { Locked: true });
+
     /// <summary>The instruction, for example <c>PAGE \* MERGEFORMAT</c>.</summary>
     public string Instruction
     {
@@ -121,6 +124,8 @@ public readonly struct Field
 /// <summary>Creating and finding fields.</summary>
 public static class FieldExtensions
 {
+    internal const string TableOfContentsPlaceholder = "Right-click and choose Update Field.";
+
     /// <summary>
     /// Appends a complete field: the begin character, the instruction, the separator, the
     /// cached result and the end character.
@@ -168,8 +173,16 @@ public static class FieldExtensions
     /// </summary>
     /// <param name="paragraph">Paragraph to append to.</param>
     /// <param name="levels">Range of heading levels to include.</param>
-    public static Paragraph AppendTableOfContents(this Paragraph paragraph, string levels = "1-3") =>
-        paragraph.AppendField($"TOC \\o \"{levels}\" \\h \\z \\u", "Right-click and choose Update Field.");
+    public static Paragraph AppendTableOfContents(this Paragraph paragraph, string levels = "1-3")
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        if (levels is not [>= '1' and <= '9', '-', >= '1' and <= '9'] || levels[0] > levels[2])
+            throw new ArgumentException("Expected a heading range such as 1-3.", nameof(levels));
+        int offset = paragraph.TextLength;
+        paragraph.AppendField($"TOC \\o \"{levels}\" \\h \\z \\u", TableOfContentsPlaceholder);
+        ((FieldCharacter)paragraph.ObjectAt(offset)!).Dirty = true;
+        return paragraph;
+    }
 
     /// <summary>
     /// The complete fields in a paragraph, in the order they begin. Both of the forms the

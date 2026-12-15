@@ -51,6 +51,11 @@ Loading reads the package to the end and closes it, so there is no open handle b
 Anything the model does not represent — charts, embedded objects, custom XML, macros — is held
 aside and written back on save.
 
+Path-based `SaveAsync` and `SaveSanitizedAsync` finish a temporary file in the destination
+directory before replacing the target. Allow space for both files and permission to create
+and rename files there. Cancellation is checked before the final rename. Stream overloads
+write directly to the caller's stream, so callers control rollback for their own streams.
+
 Every load also has a finite resource budget. For uploads or other caller-controlled files,
 set the limits for the service explicitly and handle `DocumentLoadLimitException` separately
 from malformed packages:

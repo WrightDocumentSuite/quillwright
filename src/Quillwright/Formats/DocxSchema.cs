@@ -92,6 +92,7 @@ internal static class DocxSchema
     public const string ContentTypeExtendedProperties = "application/vnd.openxmlformats-officedocument.extended-properties+xml";
     public const string ContentTypeCustomProperties = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
     public const string ContentTypeChart = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+    public const string ContentTypeChartEx = "application/vnd.ms-office.chartex+xml";
 
     public const string RelDocument = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
     public const string RelStyles = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";

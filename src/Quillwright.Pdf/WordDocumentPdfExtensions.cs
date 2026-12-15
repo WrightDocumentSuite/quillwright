@@ -1,5 +1,6 @@
 using Inkwright;
 using Quillwright.Model;
+using Quillwright.Pdf.Render;
 
 namespace Quillwright.Pdf;
 
@@ -11,6 +12,27 @@ namespace Quillwright.Pdf;
 /// </remarks>
 public static class WordDocumentPdfExtensions
 {
+    /// <summary>
+    /// Paginates the document and replaces standalone heading-based TOC fields with editable
+    /// entries, internal bookmarks and cached page numbers. Call before saving the DOCX.
+    /// </summary>
+    /// <param name="document">The document to update.</param>
+    /// <param name="options">The same layout and font options used for export.</param>
+    /// <returns>The number of entries written across all updated tables.</returns>
+    public static int UpdateTableOfContents(this WordDocument document, PdfExportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        using var pdf = PdfDocument.Create();
+        var diagnostics = new PdfExportDiagnostics();
+        var context = new PdfExportContext(document, pdf, options ?? PdfExportOptions.Default, diagnostics);
+        if (!context.Contents.HasUpdates)
+            return 0;
+        var fields = new PageFieldResolver(diagnostics);
+        PdfExporter.ComposeUntilStable(context, fields);
+        context.Contents.Commit(document, fields.PageNumber);
+        return context.Contents.Count;
+    }
+
     /// <summary>Renders the document and writes it to a file, replacing it if it exists.</summary>
     /// <param name="document">The document to render.</param>
     /// <param name="path">Destination path.</param>

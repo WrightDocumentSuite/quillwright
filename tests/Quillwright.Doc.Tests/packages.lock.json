@@ -144,7 +144,7 @@
       "quillwright.doc": {
         "type": "Project",
         "dependencies": {
-          "Quillwright": "[0.2.6, )"
+          "Quillwright": "[0.3.0, )"
         }
       }
     }

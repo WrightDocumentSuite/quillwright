@@ -48,6 +48,11 @@ is what every field in the specification actually does.
 
 ## What updates, and what does not
 
+`Field.IsLocked` applies to both simple and complex fields. Automatic updates leave
+their value and dirty flag untouched. PDF export also keeps locked page numbers.
+`REF` joins a multi-paragraph bookmark with line breaks in the cached result. A missing
+end mark leaves the old result in place and the field dirty. Ranges stay within one story.
+
 | Field | What it becomes |
 | --- | --- |
 | `= expression` | The value, by the grammar of §17.16.3 |
@@ -66,16 +71,49 @@ is what every field in the specification actually does.
 | `DOCVARIABLE` | `document.Settings.Variables[name]` |
 | `USERNAME`, `USERINITIALS`, `USERADDRESS` | `FieldUpdateOptions`, since they belong to the application |
 
-Everything else — `PAGE`, `PAGEREF`, `TOC`, `INDEX`, the mail-merge family — needs either a
-layout or data this library does not have. Those keep the result they arrived with and are
-marked dirty (`w:fldChar/@w:dirty`), which is the format's own way of telling the next consumer
-to recompute them. `UpdateFields` returns how many fields it actually recomputed, so the
-difference from `document.Fields().Count()` is the number left to Word.
+The core update leaves page-dependent fields for a layout engine. It also leaves fields
+that need an external data source alone. Its return value counts recomputed fields.
 
-The one place a layout does exist is rendering: `Quillwright.Pdf` computes `PAGE`, `NUMPAGES`,
-`SECTIONPAGES` and `PAGEREF` against its own pagination while drawing — which is what puts real
-page numbers on a Word-built table of contents — without touching what the document stores.
-See [pdf-export.md](pdf-export.md).
+### A table of contents with page numbers
+
+Reference `Quillwright.Pdf` to paginate without Office. Finish edits to headings, fields and
+page setup before calling the extension. Pass the same font options to both operations.
+
+```csharp
+using Quillwright.Model;
+using Quillwright.Pdf;
+
+var document = WordDocument.Create();
+var body = document.Sections[0];
+body.AddParagraph().AppendTableOfContents("1-3");
+body.AddParagraph("First steps", "Heading1");
+body.AddParagraph("Installation", "Heading2");
+
+var options = new PdfExportOptions();
+int entries = document.UpdateTableOfContents(options);
+await document.SaveAsync("guide.docx");
+document.SaveAsPdf("guide.pdf", options);
+```
+
+The return value counts entries across the updated tables. The TOC participates in pagination
+so its own pages can move the headings. Each entry has a TOC paragraph style and, when requested,
+a hyperlink and a nested `PAGEREF`. The target section supplies its numbering format and restart.
+The DOCX remains editable in Word. Updating it again can change page numbers when fonts, page
+metrics or line breaking differ. Run the extension again after editing the document.
+
+Use a standalone field in the body or a block content control. The updater recognizes heading
+levels 1 through 9 (`\o`), resolved outline levels (`\u`), custom style pairs (`\t`), links (`\h`),
+page suppression (`\n`, optionally with a range) and a custom separator (`\p`). Web-only hiding
+(`\z`) has no effect in print. An existing right tab wins over the default dotted leader.
+Locked fields, inline fields mixed with other text and unsupported sources such as figure
+lists or TC fields retain their saved contents. With no matches, the updater clears stale
+entries identified by its own `_TocQ` page references and keeps other producers' caches.
+A new empty table still shows the update prompt and triggers the export omission diagnostic.
+
+[PDF export](pdf-export.md) generates the same entries transiently. Set
+`UpdateTableOfContents = false` to retain the saved list or `UpdatePageFields = false` to
+freeze both the list and its page numbers. With either option disabled the explicit update
+returns zero. Keep a copy of the input if hand-edited entries may be needed later.
 
 ### Sequences and style references
 

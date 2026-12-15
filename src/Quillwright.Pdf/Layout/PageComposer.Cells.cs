@@ -52,6 +52,7 @@ internal sealed partial class PageComposer
                 Decorate(paragraph, line, 1, contentLeft, y, paragraph.Lines[line].Height);
                 if (line == 0)
                 {
+                    RecordBookmarks(paragraph.Source, contentLeft, y);
                     PlaceFloats(paragraph, contentLeft, y, wrap: false);
                     PlaceFloatingShapes(paragraph, contentLeft, y, wrap: false);
                 }
@@ -87,6 +88,7 @@ internal sealed partial class PageComposer
                 continue;
 
             offset += paragraph.SpacingBefore;
+            RecordBookmarks(paragraph.Source, left, top);
 
             for (int index = 0; index < paragraph.Lines.Count; index++)
             {

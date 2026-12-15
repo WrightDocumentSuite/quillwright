@@ -86,12 +86,7 @@ public sealed class SectionCollection : IReadOnlyList<Section>
 
     /// <summary>Appends an existing section.</summary>
     /// <param name="section">The section to append.</param>
-    public void Add(Section section)
-    {
-        ArgumentNullException.ThrowIfNull(section);
-        section.Owner = _document;
-        _items.Add(section);
-    }
+    public void Add(Section section) => Insert(Count, section);
 
     /// <summary>Inserts a section at the given position.</summary>
     /// <param name="index">Zero-based position.</param>
@@ -99,8 +94,10 @@ public sealed class SectionCollection : IReadOnlyList<Section>
     public void Insert(int index, Section section)
     {
         ArgumentNullException.ThrowIfNull(section);
-        section.Owner = _document;
+        if (section.Owner != null)
+            throw new InvalidOperationException("Remove the section from its owner or clone it before adding it.");
         _items.Insert(index, section);
+        section.Owner = _document;
     }
 
     /// <summary>Removes a section. A document always keeps at least one.</summary>

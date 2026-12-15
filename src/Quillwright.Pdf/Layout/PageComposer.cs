@@ -42,7 +42,7 @@ internal sealed partial class PageComposer
         _numbering = new NumberingCounter(context.Source.Numbering);
         _layouter = new ParagraphLayouter(context, _measurer)
         {
-            EstimateField = (kind, format, bookmark) => _fields.Estimate(kind, _page?.Number ?? 1, format, bookmark),
+            EstimateField = (kind, format, bookmark, stated) => _fields.Estimate(kind, _page?.Number ?? 1, format, bookmark, stated),
             Prefix = NumberPrefix,
             Notes = NumberNote,
         };
@@ -392,6 +392,9 @@ internal sealed partial class PageComposer
     /// </summary>
     private void RecordBookmarks(Paragraph paragraph, double left, double y)
     {
+        if (_context.Contents.Target(paragraph) is { } anchor)
+            _bookmarks.TryAdd(anchor, new BookmarkTarget(Current.Index, left, Current.Geometry.ToPdfY(y)));
+
         foreach ((int _, InlineMark mark) in paragraph.Marks)
         {
             // Word leaves its own cursor bookmark in every document it saves; nothing points at it.

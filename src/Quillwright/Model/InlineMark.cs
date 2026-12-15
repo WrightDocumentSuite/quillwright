@@ -5,7 +5,10 @@ namespace Quillwright.Model;
 /// range, of an editing permission. It sits between two characters and takes no space in the
 /// text buffer, which is exactly how WordprocessingML models it.
 /// </summary>
-public abstract class InlineMark;
+public abstract class InlineMark
+{
+    internal InlineMark Copy() => (InlineMark)MemberwiseClone();
+}
 
 /// <summary>The opening point of a bookmark (<c>w:bookmarkStart</c>).</summary>
 public sealed class BookmarkStart : InlineMark

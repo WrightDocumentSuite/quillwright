@@ -6,6 +6,78 @@ namespace Quillwright.Templates.Tests;
 public class TemplateEngineTests
 {
     [Fact]
+    public async Task TemplateInputProducesADocumentByPathAndByStream()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("quillwright-template-");
+        try
+        {
+            string input = Path.Combine(directory.FullName, "invoice.dotx");
+            string output = Path.Combine(directory.FullName, "invoice.docx");
+            WordDocument template = WordDocument.Create();
+            template.Sections[0].AddParagraph("{{Customer}}");
+            await template.SaveAsync(input, cancellationToken: ct);
+            await WordTemplateEngine.RenderAsync(input, Sample(), output, ct);
+            using (var source = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(input, false))
+                Assert.Equal(DocumentFormat.OpenXml.WordprocessingDocumentType.Template, source.DocumentType);
+            using (var saved = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(output, false))
+                Assert.Equal(DocumentFormat.OpenXml.WordprocessingDocumentType.Document, saved.DocumentType);
+
+            using FileStream stream = File.OpenRead(input);
+            using var buffer = new MemoryStream();
+            await WordTemplateEngine.RenderAsync(stream, Sample(), buffer, cancellationToken: ct);
+            buffer.Position = 0;
+            using var rendered = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(buffer, false);
+            Assert.Equal(DocumentFormat.OpenXml.WordprocessingDocumentType.Document, rendered.DocumentType);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnIdenticalTagAndPlaceholderUseTheSameRangeOnce()
+    {
+        var document = WordDocument.Create();
+        Paragraph p = document.Sections[0].AddParagraph("{{Customer}} 1234567890");
+        p.AddRange(new InlineContentControl { Tag = "Customer" }, 0, 12);
+        TemplateResult result = WordTemplateEngine.Render(document, Sample() with { Customer = "X" });
+        Assert.Equal("X 1234567890", p.Text);
+        Assert.Equal(1, result.ValuesFilled);
+    }
+
+    [Fact]
+    public void ConflictingAnchorsLeaveTheParagraphAlone()
+    {
+        var document = WordDocument.Create();
+        Paragraph first = document.Sections[0].AddParagraph("{{Number}}");
+        Paragraph p = document.Sections[0].AddParagraph("{{Customer}} 1234567890");
+        p.AddRange(new InlineContentControl { Tag = "Number" }, 0, 14);
+        Assert.Throws<InvalidOperationException>(() => WordTemplateEngine.Render(document, Sample()));
+        Assert.Equal("{{Number}}", first.Text);
+        Assert.Equal("{{Customer}} 1234567890", p.Text);
+    }
+
+    [Fact]
+    public void RepeatedValuesAreLiteralAndCanShareARowWithRootValues()
+    {
+        WordDocument document = WordDocument.Create();
+        var control = new BlockContentControl();
+        document.Sections[0].Blocks.Add(control);
+        Table table = control.Content.AddTable(1, 1);
+        table[0, 0].SetText("{{Lines.Description}} for {{Customer}}");
+        TemplateResult result = WordTemplateEngine.Render(document, Sample() with
+        {
+            Customer = "Acme",
+            Lines = [new InvoiceLine("{{Customer}}", 1, 2m)],
+        });
+        Assert.Equal("{{Customer}} for Acme", table[0, 0].GetText());
+        Assert.Equal(2, result.ValuesFilled);
+        Assert.Empty(result.UnresolvedNames);
+    }
+
+    [Fact]
     public void Generator_ProducesABinderThatReadsEveryRole()
     {
         ITemplateBinder binder = Invoice.TemplateBinder;

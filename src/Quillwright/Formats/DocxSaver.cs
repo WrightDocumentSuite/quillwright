@@ -1,6 +1,7 @@
 using Quillwright.Diagnostics;
 using Quillwright.IO;
 using Quillwright.Model;
+using Quillwright.Sanitization;
 using Quillwright.Styles;
 using Quillwright.Xml;
 
@@ -20,7 +21,26 @@ internal static partial class DocxSaver
     /// <summary>Writes the document into a stream as a package.</summary>
     public static async ValueTask SaveAsync(WordDocument document, Stream stream, SaveOptions options, CancellationToken cancellationToken)
     {
-        var plan = new SavePlan(document);
+        if (options.WritePreservedContent || document.Preserved is null)
+        {
+            await WritePackageAsync(document, stream, options, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Raw fragments can still contain references. Resolve them against the final set of
+        // written parts, including relationships declared while rendering headers and notes.
+        using var reduced = new MemoryStream();
+        await WritePackageAsync(document, reduced, options, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var cleanup = new DocxContentSanitizer(ContentCategories.Macros | ContentCategories.CustomXml |
+            ContentCategories.EmbeddedObjects | ContentCategories.Signatures);
+        (byte[] bytes, _) = cleanup.Run(reduced.ToArray(), removeMissingTargets: true);
+        await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async ValueTask WritePackageAsync(WordDocument document, Stream stream, SaveOptions options, CancellationToken cancellationToken)
+    {
+        var plan = new SavePlan(document, options.WritePreservedContent, options.AsTemplate);
         plan.Prepare();
 
         OpcPackage package = await OpcPackage.CreateAsync(stream, leaveOpen: true, cancellationToken).ConfigureAwait(false);
@@ -68,6 +88,16 @@ internal static partial class DocxSaver
             }
 
             await CopyPreservedAsync(package, plan, preserved, cancellationToken).ConfigureAwait(false);
+            if (preserved is null && document.Preserved is { } original)
+            {
+                foreach ((string source, List<OpcRelationship> existing) in original.Relationships)
+                {
+                    if (source == "/" || source == plan.MainPartPath || !package.WasWritten(source))
+                        continue;
+                    foreach (OpcRelationship relationship in existing)
+                        package.AddRelationship(source, relationship);
+                }
+            }
         }
     }
 
@@ -115,12 +145,23 @@ internal static partial class DocxSaver
             RawXml.Write(writer, document.BackgroundXml);
             writer.WriteRaw("<w:body>"u8);
 
-            BodyWriteContext context = CreateContext(plan, document);
             for (int i = 0; i < document.Sections.Count; i++)
             {
                 Section section = document.Sections[i];
-                EnsureTerminalParagraph(section, isLast: i == document.Sections.Count - 1);
+                bool last = i == document.Sections.Count - 1;
+                Paragraph? carrier = last ? null : section.Blocks.LastOrDefault() as Paragraph ?? new Paragraph();
+                var context = new BodyWriteContext
+                {
+                    ResolvePicture = picture => plan.RelationshipFor(picture, plan.MainPartPath),
+                    ResolveHyperlink = link => plan.RelationshipFor(link, plan.MainPartPath),
+                    SectionBreakAt = paragraph => paragraph == carrier
+                        ? (section.Properties, BuildSectionContext(section, plan, document.Sections[i + 1].Properties.Start))
+                        : null,
+                };
                 BodyWriter.WriteBlocks(writer, section.Blocks, context);
+                // A section ending in a table needs a break carrier only on the wire.
+                if (carrier != null && carrier.Parent == null)
+                    BodyWriter.WriteParagraph(writer, carrier, context);
                 await writer.FlushIfNeededAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -135,40 +176,7 @@ internal static partial class DocxSaver
     }
 
     /// <summary>
-    /// Every section but the last ends at a paragraph carrying its properties, so a section
-    /// that ends with a table gets an empty paragraph to carry the break.
-    /// </summary>
-    private static void EnsureTerminalParagraph(Section section, bool isLast)
-    {
-        foreach (Block block in section.Blocks)
-        {
-            if (block is Paragraph paragraph)
-                paragraph.SectionBreak = null;
-        }
-
-        if (isLast)
-            return;
-
-        if (section.Blocks.Count == 0 || section.Blocks[^1] is not Paragraph last)
-        {
-            last = new Paragraph();
-            section.Blocks.Add(last);
-        }
-
-        last.SectionBreak = section.Properties;
-    }
-
-    private static BodyWriteContext CreateContext(SavePlan plan, WordDocument document) => new()
-    {
-        ResolvePicture = picture => plan.RelationshipFor(picture, plan.MainPartPath),
-        ResolveHyperlink = link => plan.RelationshipFor(link, plan.MainPartPath),
-        SectionBreakAt = paragraph => paragraph.SectionBreak is { } properties
-            ? SectionBreak(document, properties, plan)
-            : null,
-    };
-
-    /// <summary>
-    /// The same, for a part that declares its own relationships. A picture in a header is
+    /// A context for a part that declares its own relationships. A picture in a header is
     /// pointed at from the header's relationships, so it needs an id the header allocated
     /// rather than the one the document part would have used.
     /// </summary>
@@ -177,31 +185,6 @@ internal static partial class DocxSaver
         ResolvePicture = picture => plan.RelationshipFor(picture, partPath),
         ResolveHyperlink = link => plan.RelationshipFor(link, partPath),
     };
-
-    private static Section FindSection(WordDocument document, SectionProperties properties) =>
-        document.Sections.FirstOrDefault(section => ReferenceEquals(section.Properties, properties)) ?? document.Sections.Last;
-
-    private static (SectionProperties Properties, SectionWriteContext Context) SectionBreak(
-        WordDocument document,
-        SectionProperties properties,
-        SavePlan plan)
-    {
-        Section section = FindSection(document, properties);
-        int index = -1;
-        for (int i = 0; i < document.Sections.Count; i++)
-        {
-            if (ReferenceEquals(document.Sections[i], section))
-            {
-                index = i;
-                break;
-            }
-        }
-
-        SectionStart followingStart = index >= 0 && index + 1 < document.Sections.Count
-            ? document.Sections[index + 1].Properties.Start
-            : SectionStart.NextPage;
-        return (properties, BuildSectionContext(section, plan, followingStart));
-    }
 
     private static SectionWriteContext BuildSectionContext(
         Section section,
@@ -319,8 +302,9 @@ internal static partial class DocxSaver
         ReadOnlySpan<byte> root = part.IsFooter ? "ftr"u8 : "hdr"u8;
         WordXml.OpenRoot(writer, root, part.Attributes);
         if (part.Blocks.Count == 0)
-            part.Blocks.Add(new Paragraph());
-        BodyWriter.WriteBlocks(writer, part.Blocks, context);
+            writer.WriteRaw("<w:p/>"u8);
+        else
+            BodyWriter.WriteBlocks(writer, part.Blocks, context);
         WordXml.Close(writer, root);
     }
 

@@ -84,6 +84,8 @@ public sealed class RevisionTracking : IDisposable
         int highest = 0;
         foreach (BlockContainer container in document.AllContainers)
         {
+            if (container is ContentControlBody { Owner.Change: { } change })
+                highest = Math.Max(highest, change.HighestId);
             foreach (Paragraph paragraph in container.Blocks.Paragraphs)
             {
                 foreach ((_, _, InlineRange range) in paragraph.Ranges)

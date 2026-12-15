@@ -1,4 +1,5 @@
 using Quillwright.Diagnostics;
+using Quillwright.Editing;
 using Quillwright.Model;
 using Quillwright.Primitives;
 using Quillwright.Styles;
@@ -12,6 +13,34 @@ namespace Quillwright.Tests;
 /// </summary>
 public class DocumentAppendTests
 {
+    [Fact]
+    public async Task ConflictingBookmarkNamesAndTheirReferencesStayLocal()
+    {
+        static WordDocument Part(string value)
+        {
+            WordDocument document = WordDocument.Create();
+            Paragraph reference = document.Sections[0].AddParagraph().AppendField("REF \"Customer\" \\h", "cache");
+            reference.AppendText("link");
+            reference.AddRange(new Hyperlink { Anchor = "CUSTOMER" }, reference.TextLength - 4, 4);
+            Paragraph simple = document.Sections[0].AddParagraph("cache");
+            simple.AddRange(new SimpleField { Instruction = "REF customer" }, 0, 5);
+            Paragraph p = document.Sections[0].AddParagraph(value);
+            p.AddMark(new BookmarkStart { Name = "Customer", Id = 1 }, 0);
+            p.AddMark(new BookmarkEnd { Id = 1 }, value.Length);
+            return document;
+        }
+
+        WordDocument target = Part("Alpha");
+        WordDocument source = Part("Beta");
+        target.Append(source);
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(target, "remapped bookmarks");
+        Assert.Equal(4, loaded.UpdateFields());
+        Assert.Equal(["Alpha", "Alpha", "Beta", "Beta"], loaded.Paragraphs.SelectMany(p => p.Fields()).Select(f => f.Result));
+        Assert.Equal(["CUSTOMER", "Customer_2"], loaded.Paragraphs.SelectMany(p => p.Ranges)
+            .Select(r => r.Range).OfType<Hyperlink>().Select(h => h.Anchor));
+        Assert.Equal("REF \"Customer\" \\h", source.Paragraphs.First().Fields().Single().Instruction);
+    }
+
     [Fact]
     public async Task Content_ArrivesAfterTheTargetsOwn()
     {

@@ -55,6 +55,22 @@ public sealed class RepeatedSaveTests
     private static string[] Hashes(params byte[][] images) =>
         [.. images.Select(static image => Hash(image)).Order(StringComparer.Ordinal)];
 
+    [Fact]
+    public async Task ReducedSaveKeepsModelImagesAndTheirPartLocalRelationships()
+    {
+        WordDocument document = WordDocument.Create();
+        document.Sections[0].AddParagraph("Body").AppendPicture(ImageData.FromBytes(FirstImage), Size, Size);
+        document.Sections[0].Headers.GetOrCreate().AddParagraph("Header").AppendPicture(ImageData.FromBytes(SecondImage), Size, Size);
+        WordDocument loaded = await LoadAsync(await PackageAsync(document));
+        using var buffer = new MemoryStream();
+        await loaded.SaveAsync(buffer, new Diagnostics.SaveOptions { WritePreservedContent = false }, TestContext.Current.CancellationToken);
+        Assert.Empty(PackageInvariants.Problems(buffer));
+        Assert.Equal(Hashes(FirstImage, SecondImage), MediaHashes(buffer.ToArray()));
+        WordDocument reloaded = await LoadAsync(buffer.ToArray());
+        Assert.Single(PicturesIn(reloaded.Sections[0]));
+        Assert.Single(PicturesIn(reloaded.Sections[0].Headers.Default!));
+    }
+
     private static void AssertEveryEntryOnce(byte[] package)
     {
         string[] names = EntryNames(package);

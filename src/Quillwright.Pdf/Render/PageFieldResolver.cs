@@ -27,6 +27,13 @@ internal sealed class PageFieldResolver
     /// <summary>The number of pages in the document.</summary>
     public int TotalPages { get; private set; }
 
+    internal string PageNumber(string bookmark)
+    {
+        if (!_bookmarkPages.TryGetValue(bookmark, out var page))
+            throw new InvalidOperationException($"The TOC bookmark '{bookmark}' was not laid out.");
+        return NumberFormatter.Format(page.Number, page.Section.Properties.PageNumbering.Format ?? ListNumberFormat.Decimal);
+    }
+
     /// <summary>
     /// Whether a <c>PAGEREF</c> was estimated before the bookmarks had pages. The estimate was
     /// a guess, so the caller should compose again now that <see cref="Observe"/> has run.
@@ -108,12 +115,13 @@ internal sealed class PageFieldResolver
     /// <param name="pageNumber">The number of the page being filled.</param>
     /// <param name="format">The numbering scheme.</param>
     /// <param name="bookmark">The bookmark a <c>PAGEREF</c> points at.</param>
-    public string Estimate(PageFieldKind kind, int pageNumber, ListNumberFormat format, string? bookmark = null)
+    /// <param name="formatStated">Whether the instruction overrides the target's page numbering.</param>
+    public string Estimate(PageFieldKind kind, int pageNumber, ListNumberFormat format, string? bookmark = null, bool formatStated = false)
     {
         if (kind == PageFieldKind.PageRef)
         {
             if (bookmark is not null && _bookmarkPages.TryGetValue(bookmark, out ComposedPage? target))
-                return NumberFormatter.Format(target.Number, format);
+                return NumberFormatter.Format(target.Number, formatStated ? format : target.Section.Properties.PageNumbering.Format ?? format);
 
             EstimatedBlindPageRef = true;
             return NumberFormatter.Format(Math.Max(1, pageNumber), format);

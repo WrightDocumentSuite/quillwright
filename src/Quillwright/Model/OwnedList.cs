@@ -32,8 +32,11 @@ public sealed class OwnedList<TItem> : IList<TItem>
         get => _items[index];
         set
         {
-            _detach(_items[index]);
-            _attach(value);
+            TItem current = _items[index];
+            if (ReferenceEquals(current, value))
+                return;
+            Attach(value);
+            _detach(current);
             _items[index] = value;
         }
     }
@@ -41,7 +44,7 @@ public sealed class OwnedList<TItem> : IList<TItem>
     /// <inheritdoc />
     public void Add(TItem item)
     {
-        _attach(item);
+        Attach(item);
         _items.Add(item);
     }
 
@@ -56,8 +59,18 @@ public sealed class OwnedList<TItem> : IList<TItem>
     /// <inheritdoc />
     public void Insert(int index, TItem item)
     {
-        _attach(item);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(index, Count);
+        Attach(item);
         _items.Insert(index, item);
+    }
+
+    private void Attach(TItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item is TableRow { Table: not null } or TableCell { Row: not null })
+            throw new InvalidOperationException("Remove the row or cell from its owner or clone it before adding it.");
+        _attach(item);
     }
 
     /// <inheritdoc />

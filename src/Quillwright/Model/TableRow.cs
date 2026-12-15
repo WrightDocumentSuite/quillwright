@@ -31,9 +31,13 @@ public sealed class TableRow
 
     /// <summary>
     /// Children of <c>w:tr</c> this version does not model — a bookmark or a permission mark
-    /// between two cells — kept verbatim and written after the last cell.
+    /// between two cells. Replacing this XML places the new fragment after the cells.
     /// </summary>
-    public string? PreservedXml { get; set; }
+    public string? PreservedXml { get => Markup?.Xml; set => (Markup ??= new()).Xml = value; }
+
+    internal TableMarkup? Markup { get; set; }
+
+    internal TableWrapper? Wrapper { get; set; }
 
     /// <summary>Appends a cell holding one paragraph with the given text.</summary>
     /// <param name="text">Text of the cell, or <see langword="null"/> for an empty paragraph.</param>
@@ -53,7 +57,8 @@ public sealed class TableRow
             Format = Format,
             Attributes = Attributes,
             PropertyExceptionsXml = PropertyExceptionsXml,
-            PreservedXml = PreservedXml,
+            Markup = Markup?.Clone(),
+            Wrapper = Wrapper,
         };
 
         foreach (TableCell cell in Cells)
@@ -65,6 +70,8 @@ public sealed class TableRow
 /// <summary>One cell of a table row. A cell holds blocks, so it can contain nested tables.</summary>
 public sealed class TableCell : BlockContainer
 {
+    internal TableWrapper? Wrapper { get; set; }
+
     /// <summary>The row this cell belongs to, or <see langword="null"/> when detached.</summary>
     public TableRow? Row { get; internal set; }
 
@@ -92,7 +99,7 @@ public sealed class TableCell : BlockContainer
     /// <summary>Returns an independent copy of the cell, not attached to any row.</summary>
     public TableCell Clone()
     {
-        var clone = new TableCell { Format = Format, Attributes = Attributes };
+        var clone = new TableCell { Format = Format, Attributes = Attributes, Wrapper = Wrapper };
         foreach (Block block in Blocks)
             clone.Blocks.Add(block.Clone());
         return clone;

@@ -26,6 +26,9 @@ public sealed class SearchOptions
     /// <summary>Whether only whole words count as a match.</summary>
     public bool WholeWord { get; init; }
 
+    /// <summary>Allow matches touching tracked deletions or the source of a move.</summary>
+    public bool IncludeDeletedText { get; init; }
+
     /// <summary>Whether headers, footers, notes and comments are searched as well as the body.</summary>
     public bool IncludeSecondaryStories { get; init; } = true;
 }
@@ -55,7 +58,7 @@ public static class TextSearch
         Regex regex = BuildRegex(pattern, options);
         foreach (Paragraph paragraph in Paragraphs(document, options))
         {
-            foreach (TextMatch match in Find(paragraph, regex))
+            foreach (TextMatch match in Find(paragraph, regex, options))
                 yield return match;
         }
     }
@@ -67,7 +70,8 @@ public static class TextSearch
     public static IEnumerable<TextMatch> Find(this Paragraph paragraph, string pattern, SearchOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
-        return Find(paragraph, BuildRegex(pattern, options ?? SearchOptions.Default));
+        options ??= SearchOptions.Default;
+        return Find(paragraph, BuildRegex(pattern, options), options);
     }
 
     /// <summary>
@@ -89,7 +93,7 @@ public static class TextSearch
         Regex regex = BuildRegex(pattern, options);
         int count = 0;
         foreach (Paragraph paragraph in Paragraphs(document, options).ToArray())
-            count += Replace(paragraph, regex, replacement);
+            count += Replace(paragraph, regex, replacement, options);
 
         return count;
     }
@@ -102,7 +106,9 @@ public static class TextSearch
     public static int Replace(this Paragraph paragraph, string pattern, string replacement, SearchOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(paragraph);
-        return Replace(paragraph, BuildRegex(pattern, options ?? SearchOptions.Default), replacement);
+        ArgumentNullException.ThrowIfNull(replacement);
+        options ??= SearchOptions.Default;
+        return Replace(paragraph, BuildRegex(pattern, options), replacement, options);
     }
 
     /// <summary>Applies a formatting change to every occurrence of a pattern.</summary>
@@ -125,20 +131,44 @@ public static class TextSearch
         return count;
     }
 
-    private static IEnumerable<TextMatch> Find(Paragraph paragraph, Regex regex)
+    private static IEnumerable<Match> Matches(Paragraph paragraph, Regex regex, SearchOptions options)
     {
+        List<(int Start, int End)>? excluded = null;
+        if (!options.IncludeDeletedText)
+        {
+            foreach ((int start, int length, InlineRange range) in paragraph.Ranges)
+            {
+                if (range is Revision { Kind: RevisionKind.Deleted or RevisionKind.MovedFrom })
+                    (excluded ??= []).Add((start, start + length));
+            }
+            foreach (Run run in paragraph.Runs)
+            {
+                if (run.Kind is RunKind.Deleted or RunKind.DeletedFieldInstruction)
+                    (excluded ??= []).Add((run.Start, run.Start + run.Length));
+            }
+        }
+
         foreach (Match match in regex.Matches(paragraph.Text).Cast<Match>())
+        {
+            if (excluded == null || !excluded.Exists(span => match.Index < span.End && match.Index + match.Length > span.Start))
+                yield return match;
+        }
+    }
+
+    private static IEnumerable<TextMatch> Find(Paragraph paragraph, Regex regex, SearchOptions options)
+    {
+        foreach (Match match in Matches(paragraph, regex, options))
             yield return new TextMatch(paragraph, match.Index, match.Length, match.Value);
     }
 
-    private static int Replace(Paragraph paragraph, Regex regex, string replacement)
+    private static int Replace(Paragraph paragraph, Regex regex, string replacement, SearchOptions options)
     {
         // Later matches are replaced first so the offsets of the earlier ones stay valid.
-        Match[] matches = [.. regex.Matches(paragraph.Text).Cast<Match>()];
+        Match[] matches = [.. Matches(paragraph, regex, options)];
         for (int i = matches.Length - 1; i >= 0; i--)
         {
             Match match = matches[i];
-            paragraph.ReplaceText(match.Index, match.Length, match.Result(replacement));
+            paragraph.ReplaceText(match.Index, match.Length, options.IsRegex ? match.Result(replacement) : replacement);
         }
 
         return matches.Length;

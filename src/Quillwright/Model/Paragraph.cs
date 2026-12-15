@@ -148,11 +148,15 @@ public sealed partial class Paragraph : Block
 
         clone._runs.AddRange(_runs);
         if (_objects is not null)
-            clone._objects = [.. _objects];
+        {
+            clone._objects = [.. _objects.Select(static a => a with { Object = a.Object.Copy() })];
+            foreach (AnchoredObject entry in clone._objects)
+                clone.Anchor(entry.Object);
+        }
         if (_marks is not null)
-            clone._marks = [.. _marks];
+            clone._marks = [.. _marks.Select(static a => a with { Mark = a.Mark.Copy() })];
         if (_ranges is not null)
-            clone._ranges = [.. _ranges];
+            clone._ranges = [.. _ranges.Select(static a => a with { Range = a.Range.Copy() })];
         return clone;
     }
 
@@ -277,6 +281,8 @@ public sealed partial class Paragraph : Block
     {
         if (value is Shape shape)
             shape.Host = this;
+        else if (value is AlternateContent alternate)
+            Anchor(alternate.Content);
     }
 
     /// <summary>The object anchored at an offset, or <see langword="null"/> when the character is plain text.</summary>

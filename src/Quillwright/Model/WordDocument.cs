@@ -90,8 +90,8 @@ public sealed partial class WordDocument
 
     /// <summary>The charts the document draws, with the numbers each one caches.</summary>
     /// <remarks>
-    /// The chart parts are copied through untouched on save; <see cref="SetChartData"/> is the
-    /// one thing that changes one, and it changes only the data.
+    /// Chart parts pass through untouched until <see cref="SetChartData(Chart,IReadOnlyList{ChartSeries})"/>
+    /// replaces their data.
     /// </remarks>
     public IReadOnlyList<Chart> Charts => _charts;
 
@@ -255,20 +255,12 @@ public sealed partial class WordDocument
     /// <param name="path">Destination path.</param>
     /// <param name="options">Controls what is written.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
-    public async ValueTask SaveAsync(string path, SaveOptions? options = null, CancellationToken cancellationToken = default)
+    public ValueTask SaveAsync(string path, SaveOptions? options = null, CancellationToken cancellationToken = default)
     {
-        FileStream stream = new(path, new FileStreamOptions
-        {
-            Mode = FileMode.Create,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-        });
-
-        await using (stream.ConfigureAwait(false))
-        {
-            await SaveAsync(stream, options, cancellationToken).ConfigureAwait(false);
-        }
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        SaveOptions settings = options ?? SaveOptions.Default;
+        settings = settings.ForPath(path, settings.WritePreservedContent && IsMacroEnabled);
+        return AtomicFile.WriteAsync(path, (stream, token) => SaveAsync(stream, settings, token), cancellationToken);
     }
 
     /// <summary>Writes the document to a stream. The stream is left open.</summary>
@@ -373,17 +365,24 @@ public sealed partial class WordDocument
     /// The chart lives inside a legacy embedded object rather than a chart part.
     /// </exception>
     /// <remarks>
-    /// The new names, categories, values and bubble sizes are written into the part as
-    /// literals, so after this the chart's data lives in the chart itself: the formula that
-    /// pointed into the embedded workbook is gone from what was rewritten, and an "Edit Data"
-    /// in Word opens the workbook with its old numbers. A <see langword="null"/> series name
-    /// keeps the existing one; an empty category list removes the categories, which a chart
-    /// draws as 1, 2, 3; a <see langword="null"/> value is a gap, drawn as one.
+    /// Updates both the cache and an embedded workbook when present. A standalone chart
+    /// receives literals. A null name keeps the old name. A null value represents a gap.
     /// </remarks>
-    public Chart SetChartData(Chart chart, IReadOnlyList<ChartSeries> series)
+    public Chart SetChartData(Chart chart, IReadOnlyList<ChartSeries> series) =>
+        SetChartData(chart, series, ChartDataMode.Automatic);
+
+    /// <summary>Replaces chart series and optionally synchronizes an embedded workbook.</summary>
+    /// <param name="chart">A current chart from this document.</param>
+    /// <param name="series">Replacement series in document order.</param>
+    /// <param name="mode">How to handle workbook references.</param>
+    /// <returns>The refreshed chart.</returns>
+    /// <exception cref="NotSupportedException">The requested update cannot preserve a linked data source.</exception>
+    public Chart SetChartData(Chart chart, IReadOnlyList<ChartSeries> series, ChartDataMode mode)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(series);
+        if (!Enum.IsDefined(mode))
+            throw new ArgumentOutOfRangeException(nameof(mode));
 
         int index = _charts.IndexOf(chart);
         if (index < 0)
@@ -396,11 +395,13 @@ public sealed partial class WordDocument
                 "a chart inside a legacy embedded object only says what it is.");
         }
 
-        byte[] rewritten = ChartDataWriter.Rewrite(content, series);
-        Preserved.Parts[chart.Location] = rewritten;
+        var (rewritten, path, workbook) = ChartDataWriter.Rewrite(content, series, Preserved, chart.Location, mode);
 
         using var xml = System.Xml.XmlReader.Create(new MemoryStream(rewritten), Xml.XmlDefaults.ReaderSettings);
         Chart updated = ChartPartReader.Read(xml, chart.Location);
+        if (path is not null && workbook is not null)
+            Preserved.Parts[path] = workbook;
+        Preserved.Parts[chart.Location] = rewritten;
         _charts[index] = updated;
         return updated;
     }
@@ -664,9 +665,11 @@ public sealed partial class WordDocument
         notes.Add(continuation);
     }
 
-    private static IEnumerable<Paragraph> EnumerateParagraphs(Block block) => block switch
+    internal static IEnumerable<Paragraph> EnumerateParagraphs(Block block) => block switch
     {
         Paragraph paragraph => [paragraph],
+        BlockContentControl control => control.Blocks.SelectMany(EnumerateParagraphs),
+        AlternateContentBlock alternate => alternate.Blocks.SelectMany(EnumerateParagraphs),
         Table table => table.Rows
             .SelectMany(static row => row.Cells)
             .SelectMany(static cell => cell.Blocks)
@@ -682,6 +685,7 @@ public sealed partial class WordDocument
             IEnumerable<BlockContainer> children = block switch
             {
                 Table table => table.Rows.SelectMany(static row => row.Cells),
+                BlockContentControl control => [control.Content],
 
                 // The branch of a compatibility block that this version reads is ordinary
                 // content, so everything that reaches the document has to reach into it.

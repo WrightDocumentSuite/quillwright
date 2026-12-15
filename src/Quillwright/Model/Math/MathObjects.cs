@@ -34,8 +34,15 @@ public enum MathJustification : byte
 /// </remarks>
 public sealed class MathBorderBox : MathNode
 {
+    internal override MathNode Copy()
+    {
+        var copy = (MathBorderBox)MemberwiseClone();
+        copy.Base = Base.Copy();
+        return copy;
+    }
+
     /// <summary>What the frame is drawn round.</summary>
-    public MathElement Base { get; } = new();
+    public MathElement Base { get; private set; } = new();
 
     /// <summary>Whether the top edge is left out (<c>m:hideTop</c>, §22.1.2.47).</summary>
     public bool HideTop { get; set; }
@@ -77,8 +84,15 @@ public sealed class MathBorderBox : MathNode
 /// </summary>
 public sealed class MathArray : MathNode
 {
+    internal override MathNode Copy()
+    {
+        var copy = (MathArray)MemberwiseClone();
+        copy.Rows = [.. Rows.Select(static item => item.Copy())];
+        return copy;
+    }
+
     /// <summary>The equations, top to bottom.</summary>
-    public IList<MathElement> Rows { get; } = [];
+    public IList<MathElement> Rows { get; private set; } = [];
 
     /// <inheritdoc />
     /// <remarks>
@@ -110,11 +124,19 @@ public sealed class MathArray : MathNode
 /// </remarks>
 public sealed class MathLimit : MathNode
 {
+    internal override MathNode Copy()
+    {
+        var copy = (MathLimit)MemberwiseClone();
+        copy.Base = Base.Copy();
+        copy.Limit = Limit.Copy();
+        return copy;
+    }
+
     /// <summary>What the limit belongs to.</summary>
-    public MathElement Base { get; } = new();
+    public MathElement Base { get; private set; } = new();
 
     /// <summary>What is written under or over it.</summary>
-    public MathElement Limit { get; } = new();
+    public MathElement Limit { get; private set; } = new();
 
     /// <summary>Which side of the base the limit sits on.</summary>
     public MathEdge Position { get; set; }
@@ -130,8 +152,15 @@ public sealed class MathLimit : MathNode
 /// </summary>
 public sealed class MathPhantom : MathNode
 {
+    internal override MathNode Copy()
+    {
+        var copy = (MathPhantom)MemberwiseClone();
+        copy.Base = Base.Copy();
+        return copy;
+    }
+
     /// <summary>What the space is measured from.</summary>
-    public MathElement Base { get; } = new();
+    public MathElement Base { get; private set; } = new();
 
     /// <summary>
     /// Whether the contents are drawn as well as measured (<c>m:show</c>, §22.1.2.96). Absent

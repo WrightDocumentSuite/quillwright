@@ -16,6 +16,7 @@ namespace Quillwright.Formats;
 internal sealed class SavePlan
 {
     private readonly WordDocument _document;
+    private readonly bool _copyOriginalParts;
     private readonly PreservedPackage? _preserved;
     private readonly HashSet<string> _presentParts;
     private readonly RelationshipIdAllocator _ids = new();
@@ -36,15 +37,23 @@ internal sealed class SavePlan
     private int _nextHeaderNumber = 1;
     private int _nextFooterNumber = 1;
 
-    public SavePlan(WordDocument document)
+    public SavePlan(WordDocument document, bool copyOriginalParts = true, bool? asTemplate = null)
     {
         _document = document;
+        _copyOriginalParts = copyOriginalParts;
         PreservedPackage? preserved = document.Preserved;
 
         _preserved = preserved;
         _presentParts = preserved?.PresentModelledParts ?? [];
         MainPartPath = preserved?.MainPartPath ?? DocxSchema.PartDocument;
-        MainContentType = preserved?.MainContentType ?? DocxSchema.ContentTypeDocument;
+        MainContentType = (asTemplate, document.IsMacroEnabled && copyOriginalParts) switch
+        {
+            (true, true) => DocxSchema.ContentTypeMacroTemplate,
+            (true, false) => DocxSchema.ContentTypeTemplate,
+            (false, true) => DocxSchema.ContentTypeMacroDocument,
+            (false, false) => DocxSchema.ContentTypeDocument,
+            _ => preserved?.MainContentType ?? DocxSchema.ContentTypeDocument,
+        };
         MainRelationships = preserved is null ? [] : [.. preserved.MainRelationships];
         _ids.Reserve(MainRelationships);
 
@@ -330,7 +339,7 @@ internal sealed class SavePlan
         }
 
         // A part read from the package is copied through; anything else has to be written.
-        if (_preserved?.Parts.ContainsKey(image.PartPath!) != true)
+        if (!_copyOriginalParts || _preserved?.Parts.ContainsKey(image.PartPath!) != true)
             NewMedia[image.PartPath!] = image;
     }
 

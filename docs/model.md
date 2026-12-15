@@ -17,6 +17,19 @@ WordDocument
 └── Properties          title, author, dates
 ```
 
+## Saving tables and package dependencies
+
+Word can wrap a whole row or cell in a structured document tag. A wrapper with a single
+row or cell follows that item through edits. Other opaque children retain their slots
+relative to the modelled rows and cells. Saving a nested table adds the required final
+paragraph to the output without inserting it into the live model.
+
+Leave `SaveOptions.WritePreservedContent` enabled for normal edits. Turning it off builds a
+reduced package in memory. Model images and their relationships survive, including in
+headers. Parts held only as original bytes can disappear along with the markup pointing at
+them. Keep the original when you need to recover those parts. For selective removal with a
+report, use `SaveSanitizedAsync`.
+
 ## Paragraphs
 
 A paragraph is one text buffer with everything else anchored to offsets in it. Four kinds of
@@ -166,6 +179,12 @@ Console.WriteLine($"{notes.Position}, numbered {notes.NumberFormat} from {notes.
 ```
 
 ## Cloning
+
+Paragraph clones own their hyperlinks, revision ranges, marks, text boxes and equation
+trees. A block can move to another container. Adding the same block twice to its current
+container raises `InvalidOperationException`. Remove or clone a section, row or cell before adding
+it to a different owner. Saving synthesizes required empty paragraphs in the output
+of a cell, non-final section, header or footer without inserting them into the model.
 
 `Clone()` on a block, row or cell returns an independent copy that is not attached anywhere.
 Cloning a section shares its headers and footers rather than duplicating them, which matches

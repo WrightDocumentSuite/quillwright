@@ -21,7 +21,10 @@ public enum RevisionKind : byte
 /// hyperlink, a tracked edit, a content control. Stored as an offset range over the text
 /// buffer, so text can be edited across its boundaries and the wrapper follows.
 /// </summary>
-public abstract class InlineRange;
+public abstract class InlineRange
+{
+    internal InlineRange Copy() => (InlineRange)MemberwiseClone();
+}
 
 /// <summary>A hyperlink over a stretch of text (<c>w:hyperlink</c>).</summary>
 public sealed class Hyperlink : InlineRange
@@ -112,6 +115,8 @@ public sealed class InlineContentControl : InlineRange
 
     /// <summary>The full <c>w:sdtPr</c> element, kept verbatim so that the control keeps its type and binding.</summary>
     public string? PropertiesXml { get; set; }
+
+    internal (string? Tag, string? Alias, int? Id) LoadedProperties { get; set; }
 
     /// <summary>The <c>w:sdtEndPr</c> element, kept verbatim.</summary>
     public string? EndPropertiesXml { get; set; }

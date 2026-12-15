@@ -1,3 +1,6 @@
+using System.IO.Compression;
+using System.Xml.Linq;
+using Quillwright.IO;
 using Quillwright.Model;
 
 namespace Quillwright.Tests;
@@ -37,7 +40,7 @@ public class ChartTests
             Assert.Contains("chart", chart.Location, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Charts have no API for writing, so the parts have to come through untouched.</summary>
+    /// <summary>Unedited charts pass through unchanged.</summary>
     [Fact]
     public async Task Charts_SurviveTheRoundTrip()
     {
@@ -104,10 +107,43 @@ public class ChartTests
         Assert.Equal("North", persisted.Series[0].Name);
         Assert.Equal(["Q1", "Q2"], persisted.Series[0].Categories);
         Assert.Equal([10.0, 20.0], persisted.Series[0].Values);
-        Assert.Equal([30.0], persisted.Series[1].Values);
+        Assert.Equal([30.0, null], persisted.Series[1].Values);
 
         // The third series kept the name the file already had for it.
         Assert.Equal(chart.Series[2].Name, persisted.Series[2].Name);
+
+        var package = reloaded.Preserved!;
+        var link = package.Relationships[chart.Location].Single(r => r.Type.EndsWith("/package", StringComparison.Ordinal));
+        using var workbook = new ZipArchive(new MemoryStream(package.Parts[OpcPath.Resolve(chart.Location, link.Target)]));
+        using var tableStream = workbook.GetEntry("xl/tables/table1.xml")!.Open();
+        XElement table = XElement.Load(tableStream);
+        Assert.Equal("A1:D3", (string?)table.Attribute("ref"));
+        Assert.Equal([" ", "North", "South", "Series 3"], table.Descendants()
+            .Where(e => e.Name.LocalName == "tableColumn").Select(e => (string?)e.Attribute("name")));
+        using var sheetStream = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var cells = XElement.Load(sheetStream).Descendants().Where(e => e.Name.LocalName == "c")
+            .ToDictionary(e => (string)e.Attribute("r")!, e => e.Value);
+        Assert.Equal("North", cells["B1"]);
+        Assert.Equal("Q1", cells["A2"]);
+        Assert.Equal("20", cells["B3"]);
+        Assert.Equal("", cells["C3"]);
+        Assert.Equal("", cells["B5"]);
+    }
+
+    [Fact]
+    public async Task SharedCategoryConflictLeavesTheOriginalChartAndWorkbookIntact()
+    {
+        WordDocument document = await FixtureAsync();
+        Chart chart = document.Charts.First(c => c.Series.Count == 3);
+        var parts = document.Preserved!.Parts.ToArray();
+        var replacement = chart.Series.Select((s, i) => new ChartSeries
+        {
+            Categories = [i == 0 ? "North" : "South"],
+            Values = [1],
+        }).ToArray();
+        Assert.Throws<ArgumentException>(() => document.SetChartData(chart, replacement));
+        Assert.Contains(chart, document.Charts);
+        Assert.All(parts, pair => Assert.Same(pair.Value, document.Preserved.Parts[pair.Key]));
     }
 
     private static async Task<WordDocument> FixtureAsync()

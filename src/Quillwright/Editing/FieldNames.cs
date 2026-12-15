@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Quillwright.Model;
 
 namespace Quillwright.Editing;
@@ -44,43 +45,50 @@ internal sealed class FieldNames : IFormulaNames
     /// <param name="text">The operand as it was written.</param>
     public string Expand(string text) => Resolve(text) ?? text;
 
-    /// <summary>The text a bookmark covers, taken from the paragraph its start mark is in.</summary>
+    /// <summary>Collects a complete bookmark in reading order without crossing story boundaries.</summary>
     private string? Bookmark(string name)
     {
         if (_field.Paragraph.Document is not { } document)
             return null;
 
-        foreach (BlockContainer container in document.AllContainers)
+        if (Covered(document.Paragraphs, name) is { } body)
+            return body;
+
+        foreach (BlockContainer story in document.AllContainers)
         {
-            foreach (Paragraph paragraph in container.Blocks.Paragraphs)
-            {
-                if (Covered(paragraph, name) is { } text)
-                    return text;
-            }
+            if (story is HeaderFooter or Note or Comment or TextBox &&
+                Covered(story.Blocks.SelectMany(WordDocument.EnumerateParagraphs), name) is { } text)
+                return text;
         }
 
         return null;
     }
 
-    private static string? Covered(Paragraph paragraph, string name)
+    private static string? Covered(IEnumerable<Paragraph> paragraphs, string name)
     {
-        int start = -1;
-        int id = -1;
-        foreach ((int offset, InlineMark mark) in paragraph.Marks)
+        StringBuilder? value = null;
+        int? id = null;
+        foreach (Paragraph paragraph in paragraphs)
         {
-            if (start < 0 && mark is BookmarkStart opening && string.Equals(opening.Name, name, StringComparison.OrdinalIgnoreCase))
+            int start = 0;
+            foreach ((int offset, InlineMark mark) in paragraph.Marks)
             {
-                start = offset;
-                id = opening.Id;
+                if (id == null && mark is BookmarkStart opening && string.Equals(opening.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    start = offset;
+                    id = opening.Id;
+                }
+                else if (mark is BookmarkEnd closing && closing.Id == id)
+                {
+                    ReadOnlySpan<char> tail = paragraph.AsSpan()[start..offset];
+                    return value == null ? tail.ToString() : value.Append(tail).ToString();
+                }
             }
-            else if (start >= 0 && mark is BookmarkEnd closing && closing.Id == id)
-            {
-                ReadOnlySpan<char> text = paragraph.AsSpan();
-                return text[start..Math.Min(offset, text.Length)].ToString();
-            }
+            if (id != null)
+                (value ??= new StringBuilder()).Append(paragraph.AsSpan()[start..]).Append('\n');
         }
 
-        return start >= 0 ? paragraph.AsSpan()[start..].ToString() : null;
+        return null;
     }
 
     /// <summary>The text of a cell named the way §17.16.3.5 names one: a column letter and a row number.</summary>

@@ -35,6 +35,10 @@ internal sealed partial class DocxContentSanitizer(ContentCategories remove) : O
                 scope.Remove(element.Ancestors().FirstOrDefault(static a => a.Name.LocalName == "object") ?? element);
                 return;
 
+            case "chart" or "relIds" or "blip" when scope.Category == ContentCategories.None:
+                scope.Remove(element.Ancestors().FirstOrDefault(static a => a.Name.LocalName == "drawing") ?? element);
+                return;
+
             default:
                 scope.Remove(element);
                 return;

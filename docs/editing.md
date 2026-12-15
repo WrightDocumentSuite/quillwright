@@ -28,6 +28,11 @@ if (editor.MoveToBookmark("signature"))
 
 ## Search and replace
 
+Replacement text is literal, including dollar signs, unless `IsRegex` is set. By default
+search and replace skip matches touching a tracked deletion or move source. This keeps
+the old text available for rejection. Set `IncludeDeletedText = true` to search the raw
+buffer. Offsets always refer to that buffer, so matches cannot bridge hidden deletions.
+
 Word splits a phrase into runs at every formatting change and at almost every edit, so text a reader
 sees as one string is usually several runs. Because a paragraph keeps its text in one buffer,
 searching needs no stitching and a replacement that spans a run boundary is an ordinary splice.
@@ -224,6 +229,13 @@ resolved flag, the reactions and the author identities, and those are reported t
 
 ## Structural editing
 
+Column insertion, removal and rectangular merges use logical grid columns. The
+`table[row, cell]` indexer still selects a physical cell in that row. Inserting inside
+a horizontal span widens it and removing a covered column narrows it. Merging moves
+nonempty cell blocks into the top left cell in row order. Plain empty placeholders are
+skipped. A partial cell, an existing vertical merge or a cell wrapper that would be
+discarded causes the merge to fail before any content is moved.
+
 ```csharp
 table.InsertColumn(2, Length.FromCentimeters(3));
 table.RemoveColumn(0);
@@ -239,6 +251,12 @@ second.Properties.Orientation = PageOrientation.Landscape;
 Moving a block between containers re-parents it, so `block.Document` stays true.
 
 ## Appending one document to another
+
+Appending reserves bookmark names case-insensitively. A conflicting imported name
+gets a free suffix such as `_2` within the 40-character limit. Internal hyperlink
+anchors and direct `REF`, `PAGEREF` and `NOTEREF` operands follow the renamed
+bookmark, even for forward references. This mapping does not interpret arbitrary
+formulas or references hidden in raw markup.
 
 `target.Append(source)` copies the whole content of another document to the end of this one —
 the assembly step of building a contract from a clause library, or a yearly report from twelve
@@ -297,6 +315,14 @@ neighbours, and `w:trPr` row marks so an accepted table deletion really removes 
 Word opens the result showing the changes, counts them, and accepts or rejects them exactly
 as if a reviewer had typed them, which the opt-in oracle tests hold it to.
 
+When checking a redline, accept and reject it on separate copies. Compare the resulting
+paragraphs including trailing empty ones. A count of revisions alone cannot detect words
+inserted in reverse order or a paragraph break attached to the wrong end of a new paragraph.
+
+Body searches include block content controls, including those nested inside cells. The
+whole-document traversal also visits their contents in secondary stories, so resolving
+revisions reaches the same text that search and template filling can edit.
+
 Blocks are aligned first — longest common subsequence over what each block reads as — and a
 changed paragraph is then diffed word by word, with the inserted words carrying the revised
 document's formatting and the revised paragraph's pictures copied across. What the revised
@@ -307,3 +333,10 @@ The comparison is of content, not appearance: text that reads the same is left a
 where its formatting differs — no `w:rPrChange` is fabricated — and the original's section
 setup, headers and footers stay as they were. A table that changed in any way is recorded
 whole, as deleted rows beside inserted ones, rather than diffed cell by cell.
+
+Matching block controls are compared inside their existing wrappers. Inserting or removing
+a control marks both edges of the wrapper as well as its paragraphs and table rows.
+This keeps Word from displaying an empty form prompt after resolving a removal.
+Note references in aligned content are
+paired in reading order and changes to their footnote or endnote bodies are tracked too.
+Moving or reordering references is outside this matching rule.

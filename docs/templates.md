@@ -98,6 +98,23 @@ is true and dropped when it is false.
 
 ## Filling
 
+Rendering a DOTX to a DOCX changes the main part to a document. File saves infer the
+kind from the extension. Stream rendering produces a document by default, while ordinary
+stream saves preserve the source kind. Use `SaveOptions.AsTemplate` to choose explicitly.
+Keep VBA by rendering DOTM to DOCM. A macro status or template kind incompatible with
+the requested extension fails before the destination is replaced. To remove VBA only,
+render in memory and use `SaveSanitizedAsync` with `ContentCategories.Macros`.
+
+Each anchor is filled once. A tag and placeholder covering the same characters with the
+same name count as one value. Conflicting overlaps raise `InvalidOperationException`
+before the first edit, even for an in-place render.
+Within repeated rows, dotted names select the named collection. Plain names look on
+the item first, then on the root model. A value containing braces stays literal.
+
+After loading a form, edit `Tag`, `Alias` and `Id` directly on a block or inline control.
+Assigning null removes a previously loaded value. Other properties, such as data bindings
+and the control type, survive these edits.
+
 ```csharp
 TemplateResult result = await WordTemplateEngine.RenderAsync("invoice-template.docx", invoice, "invoice.docx");
 

@@ -14,6 +14,34 @@ public sealed class SaveOptions
     public bool WritePreservedContent { get; init; } = true;
 
     /// <summary>
+    /// Writes a template when true or a document when false. By default file saves use
+    /// the extension and stream saves keep the input kind.
+    /// </summary>
+    public bool? AsTemplate { get; init; }
+
+    internal SaveOptions ForPath(string path, bool macros)
+    {
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension is not (".docx" or ".dotx" or ".docm" or ".dotm"))
+            return this;
+
+        bool template = extension is ".dotx" or ".dotm";
+        if (AsTemplate.HasValue && AsTemplate.Value != template)
+            throw new ArgumentException("The file extension conflicts with AsTemplate.", nameof(path));
+        if (macros != (extension is ".docm" or ".dotm"))
+            throw new ArgumentException("The extension must match the macro status of the output package.", nameof(path));
+        return WithDefaultKind(template);
+    }
+
+    internal SaveOptions WithDefaultKind(bool template) => AsTemplate.HasValue ? this : new()
+    {
+        AsTemplate = template,
+        Password = Password,
+        UpdateModifiedTimestamp = UpdateModifiedTimestamp,
+        WritePreservedContent = WritePreservedContent,
+    };
+
+    /// <summary>
     /// Updates <c>docProps/core.xml</c> modification metadata on save. Default is
     /// <see langword="true"/>; turn it off for byte-stable output in tests.
     /// </summary>

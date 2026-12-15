@@ -2,6 +2,32 @@ using Quillwright.Primitives;
 
 namespace Quillwright.Model;
 
+/// <summary>Where to store replacement chart data.</summary>
+public enum ChartDataMode
+{
+    /// <summary>Synchronize embedded workbooks. Use literals for standalone charts.</summary>
+    Automatic,
+
+    /// <summary>Require an embedded XLSX and retain the series' worksheet references.</summary>
+    SynchronizeWorkbook,
+
+    /// <summary>Replace series references with literals and leave any workbook alone.</summary>
+    ChartOnly,
+}
+
+/// <summary>How series share a category on a column chart.</summary>
+public enum ChartGrouping
+{
+    /// <summary>Draw each series beside the others.</summary>
+    Clustered,
+
+    /// <summary>Accumulate positive and negative values separately.</summary>
+    Stacked,
+
+    /// <summary>Show each contribution as a fraction of the category total.</summary>
+    PercentStacked,
+}
+
 /// <summary>What a chart draws (ISO/IEC 29500-1 §21.2.2).</summary>
 public enum ChartKind : byte
 {
@@ -37,6 +63,18 @@ public enum ChartKind : byte
 
     /// <summary>High, low, open and close.</summary>
     Stock,
+
+    /// <summary>ChartEx waterfall.</summary>
+    Waterfall,
+
+    /// <summary>ChartEx box and whisker.</summary>
+    BoxWhisker,
+
+    /// <summary>ChartEx treemap.</summary>
+    Treemap,
+
+    /// <summary>ChartEx sunburst.</summary>
+    Sunburst,
 }
 
 /// <summary>One series of a chart, with the values the file cached for it.</summary>
@@ -74,8 +112,8 @@ public sealed class ChartSeries
 /// </summary>
 /// <remarks>
 /// <para>
-/// Reading is one way, as it is for macros and embedded objects: the chart part is copied
-/// through untouched on save, so what is read here is what a saved file draws.
+/// A chart is a snapshot. Use <see cref="WordDocument.SetChartData(Chart,IReadOnlyList{ChartSeries})"/>
+/// to replace its data and obtain the new snapshot.
 /// </para>
 /// <para>
 /// A chart in a package keeps a copy of its own data — the categories and values it was last
@@ -94,6 +132,9 @@ public sealed class Chart
 
     /// <summary>The chart's title, when it has one.</summary>
     public string? Title { get; init; }
+
+    /// <summary>How columns are grouped.</summary>
+    public ChartGrouping Grouping { get; init; }
 
     /// <summary>The series it draws, in order.</summary>
     public IReadOnlyList<ChartSeries> Series { get; init; } = [];

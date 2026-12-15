@@ -47,7 +47,7 @@ assert exact Office-font glyph availability or pagination and are not weakened t
 open-font geometry. The Linux package gate still renders a real PDF and explicitly verifies the
 expected Calibri-to-Carlito substitution before running the Native AOT executable. Separate
 required jobs enforce formatting and the full package/API compatibility/Source Link/AOT gate. The
-SDK is fixed at 10.0.403 with roll-forward disabled; workflows install it from `global.json`.
+SDK is fixed at 10.0.404 with roll-forward disabled; workflows install it from `global.json`.
 
 PDF pagination and glyph assertions depend on font metrics, so a bare Linux SDK image is not a
 valid test environment. Before every Ubuntu job that runs PDF tests or the packed PDF smoke, CI
@@ -107,7 +107,7 @@ exact candidate bytes that were reviewed and passed to the protected publish job
    full local rehearsal is:
 
    ```powershell
-   pwsh ./eng/release.ps1 -ExpectedVersion 0.2.6
+   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.0
    ```
 
    This requires PowerShell 7, the SDK selected by `global.json`, Git, network access to
@@ -126,7 +126,7 @@ exact candidate bytes that were reviewed and passed to the protected publish job
 
    ```bash
    bash ./eng/install-linux-fonts.sh
-   pwsh ./eng/release.ps1 -ExpectedVersion 0.2.6 -SkipTests
+   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.0 -SkipTests
    ```
 
    The script uses `sudo` when the current user is not root. On another distribution, provision
@@ -141,12 +141,12 @@ exact candidate bytes that were reviewed and passed to the protected publish job
 5. Create the immutable public tag at that exact commit and push it:
 
    ```bash
-   git tag -a v0.2.6 -m "Quillwright 0.2.5"
-   git push origin v0.2.6
+   git tag -a v0.3.0 -m "Quillwright 0.3.0"
+   git push origin v0.3.0
    ```
 
    Do not move a published release tag.
-6. In the GitHub **Release** workflow, select the `v0.2.6` ref, enter `0.2.6`, and first run with
+6. In the GitHub **Release** workflow, select the `v0.3.0` ref, enter `0.3.0`, and first run with
    **publish** disabled for a publication rehearsal. That run's artifact is not reused by a
    later workflow run.
 
@@ -185,7 +185,7 @@ NuGet.org implements `dotnet nuget delete` as unlisting. With a key supplied thr
 environment variable, repeat this for each affected ID:
 
 ```powershell
-dotnet nuget delete Quillwright 0.2.5 `
+dotnet nuget delete Quillwright 0.3.0 `
   --source https://api.nuget.org/v3/index.json `
   --api-key $env:NUGET_API_KEY `
   --non-interactive
@@ -197,7 +197,7 @@ revert the code on `main` separately if necessary.
 
 ## SDK servicing and lock files
 
-This release uses exactly .NET SDK 10.0.403 (`global.json`, roll-forward disabled).
+This release uses exactly .NET SDK 10.0.404 (`global.json`, roll-forward disabled).
 The SDK supplies implicit linker dependencies, so changing its servicing patch can
 invalidate a locked restore even when the explicit package references are unchanged.
 To service the SDK, update `global.json`, restore with `--force-evaluate`, review the
@@ -208,6 +208,10 @@ The test projects deliberately use `xunit.v3.mtp-off` 3.2.2 with the VSTest adap
 This retains the existing `dotnet test`, TRX, filters, and coverage commands while
 removing the unused, deprecated Microsoft.Testing.Platform.MSBuild 1.9.1 dependency.
 Do not switch to the MTP v2 package without migrating those commands together.
+
+The Native AOT smoke executable must pass the Pkcs reference to the compiler.
+Keep it visible at publish time so the compiler can resolve the certificate encryption path
+in Inkwright even when the smoke exercises only PDF export.
 
 The baseline, verifier, and package-consumer helper projects write their per-run lock files under
 `artifacts/release-locks/`. Their baseline/candidate versions and runtime identifiers vary by

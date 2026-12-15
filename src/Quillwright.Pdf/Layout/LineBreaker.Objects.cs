@@ -33,7 +33,9 @@ internal sealed partial class LineBreaker
             return;
         }
 
-        if (target > _line.AvailableWidth)
+        // A stop is rounded to a twip. The content width is calculated in floating
+        // point from separate page and margin lengths and may be half a twip smaller.
+        if (target > _line.AvailableWidth + 0.0251)
         {
             // No stop is left on this line, so the tab acts as the break Word makes it.
             BreakLine();
@@ -211,10 +213,10 @@ internal sealed partial class LineBreaker
 
     private void AddPageField(InlineItem item)
     {
-        string estimate = EstimateField(item.Field, item.FieldFormat, item.FieldBookmark);
+        string estimate = EstimateField(item.Field, item.FieldFormat, item.FieldBookmark, item.FieldFormatStated);
         double width = item.Style.Measure(estimate);
 
-        if (_x + width > _line.AvailableWidth && !_line.IsEmpty)
+        if (Overflows(width) && !_line.IsEmpty)
             BreakLine();
 
         _line.Fragments.Add(new PageFieldFragment

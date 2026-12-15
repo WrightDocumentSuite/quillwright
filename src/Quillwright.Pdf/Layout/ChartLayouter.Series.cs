@@ -23,21 +23,37 @@ internal sealed partial class ChartLayouter
         Area inner = Axes(layout, chart, style, plot, scale, categories);
         double slot = inner.Width / categories;
         double barGroup = slot * 0.72;
-        double bar = barGroup / chart.Series.Count;
+        bool stacked = chart.Grouping != ChartGrouping.Clustered;
+        double bar = stacked ? barGroup : barGroup / chart.Series.Count;
 
         for (int c = 0; c < categories; c++)
         {
             double left = inner.Left + (slot * c) + ((slot - barGroup) / 2);
+            double positive = 0, negative = 0;
+            double total = chart.Grouping == ChartGrouping.PercentStacked
+                ? chart.Series.Sum(series => Math.Abs(Value(series, c) ?? 0)) : 1;
             for (int s = 0; s < chart.Series.Count; s++)
             {
                 if (Value(chart.Series[s], c) is not { } value)
                     continue;
 
-                double zero = scale.Y(inner, 0);
-                double top = scale.Y(inner, value);
+                double start = 0;
+                if (stacked)
+                {
+                    if (total == 0)
+                        continue;
+                    value /= total;
+                    start = value < 0 ? negative : positive;
+                    if (value < 0)
+                        negative += value;
+                    else
+                        positive += value;
+                }
+                double zero = scale.Y(inner, start);
+                double top = scale.Y(inner, start + value);
                 layout.Shapes.Add(new ChartShape(
                     Palette[s % Palette.Length],
-                    Box(left + (bar * s), Math.Min(zero, top), bar * 0.92, Math.Abs(zero - top))));
+                    Box(stacked ? left : left + (bar * s), Math.Min(zero, top), bar * 0.92, Math.Abs(zero - top))));
             }
         }
     }
@@ -232,7 +248,8 @@ internal sealed partial class ChartLayouter
     /// </summary>
     private Area Axes(ChartLayout layout, Chart chart, CharacterStyle style, in Area plot, in Scale scale, int categories)
     {
-        double labels = scale.Labels().Max(value => style.Measure(Format(value))) + (style.FontSize * 0.4);
+        string Tick(double value) => chart.Grouping == ChartGrouping.PercentStacked ? Format(value * 100) + "%" : Format(value);
+        double labels = scale.Labels().Max(value => style.Measure(Tick(value))) + (style.FontSize * 0.4);
         var inner = new Area(plot.Left + labels, plot.Top, plot.Right, plot.Bottom - style.LineHeight);
         if (inner.Height < 4 || inner.Width < 4)
             return plot;
@@ -242,7 +259,7 @@ internal sealed partial class ChartLayouter
             double y = scale.Y(inner, value);
             layout.Strokes.Add(new ChartStroke(AxisColor, 0.4, [(inner.Left, y), (inner.Right, y)]));
 
-            string text = Format(value);
+            string text = Tick(value);
             layout.Labels.Add(new EquationMark(text, style, inner.Left - style.Measure(text) - (style.FontSize * 0.3), y + (style.Ascent / 2)));
         }
 
@@ -301,6 +318,17 @@ internal sealed partial class ChartLayouter
             double[] values = [.. chart.Series.SelectMany(static series => series.Values).OfType<double>()];
             double high = values.Length > 0 ? values.Max() : 0;
             double low = values.Length > 0 ? values.Min() : 0;
+            if (chart.Grouping == ChartGrouping.PercentStacked)
+                return new Scale(low < 0 ? -1 : 0, high > 0 || low >= 0 ? 1 : 0, 0.25);
+            if (chart.Grouping == ChartGrouping.Stacked)
+            {
+                int count = Categories(chart);
+                for (int c = 0; c < count; c++)
+                {
+                    high = Math.Max(high, chart.Series.Sum(s => Math.Max(0, Value(s, c) ?? 0)));
+                    low = Math.Min(low, chart.Series.Sum(s => Math.Min(0, Value(s, c) ?? 0)));
+                }
+            }
 
             // A chart of positive numbers stands on zero; one that dips below it shows both.
             high = Math.Max(high, 0);

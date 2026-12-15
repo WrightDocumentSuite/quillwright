@@ -20,9 +20,14 @@ internal static class ChartPartReader
     /// <param name="partPath">Absolute name of the part, for the caller to find it again.</param>
     public static Chart Read(XmlReader xml, string partPath)
     {
+        if (xml.MoveToContent() == XmlNodeType.Element && xml.NamespaceURI == ExtendedChartData.Namespace)
+            return ExtendedChartData.Read(System.Xml.Linq.XElement.Load(xml), partPath);
+
         var kind = ChartKind.Unknown;
         string? title = null;
         var series = new List<ChartSeries>();
+        int remaining = CellAddress.Rows;
+        var grouping = ChartGrouping.Clustered;
 
         while (xml.Read())
         {
@@ -32,12 +37,19 @@ internal static class ChartPartReader
             if (xml.LocalName == "title")
                 title ??= ReadTitle(xml);
             else if (xml.LocalName == "ser")
-                series.Add(ReadSeries(xml));
+                series.Add(ReadSeries(xml, ref remaining));
+            else if (kind == ChartKind.Bar && xml.LocalName == "grouping")
+                grouping = xml.GetAttribute("val") switch
+                {
+                    "stacked" => ChartGrouping.Stacked,
+                    "percentStacked" => ChartGrouping.PercentStacked,
+                    _ => ChartGrouping.Clustered,
+                };
             else if (kind == ChartKind.Unknown && ParseKind(xml.LocalName) is { } found)
                 kind = found;
         }
 
-        return new Chart { Location = partPath, Kind = kind, Title = title, Series = series };
+        return new Chart { Location = partPath, Kind = kind, Title = title, Series = series, Grouping = grouping };
     }
 
     /// <summary>The words of a title, wherever in its rich text they sit.</summary>
@@ -65,11 +77,14 @@ internal static class ChartPartReader
     /// One series: its name, its categories and its values, each of which is a cache of
     /// points under a reference to where they came from.
     /// </summary>
-    private static ChartSeries ReadSeries(XmlReader xml)
+    private static ChartSeries ReadSeries(XmlReader xml, ref int remaining)
     {
         string? name = null;
         var categories = new List<string>();
         var values = new List<double?>();
+        var bubbles = new List<double?>();
+        int position = 0;
+        int count = 0;
         string section = string.Empty;
         int depth = -1;
 
@@ -80,6 +95,8 @@ internal static class ChartPartReader
             advance = true;
             if (subtree.NodeType == XmlNodeType.EndElement && depth >= 0 && subtree.Depth <= depth)
             {
+                if (section is "val" or "yVal" or "bubbleSize")
+                    Pad(section == "bubbleSize" ? bubbles : values, count, ref remaining);
                 section = string.Empty;
                 depth = -1;
                 continue;
@@ -88,39 +105,52 @@ internal static class ChartPartReader
             if (subtree.NodeType != XmlNodeType.Element)
                 continue;
 
-            if (depth < 0 && subtree.LocalName is "tx" or "cat" or "val" or "xVal" or "yVal")
+            if (depth < 0 && subtree.LocalName is "tx" or "cat" or "val" or "xVal" or "yVal" or "bubbleSize")
             {
                 section = subtree.LocalName;
                 depth = subtree.Depth;
+                position = count = 0;
+            }
+            else if (subtree.LocalName == "ptCount")
+                int.TryParse(subtree.GetAttribute("val"), NumberStyles.None, CultureInfo.InvariantCulture, out count);
+            else if (subtree.LocalName == "pt" &&
+                int.TryParse(subtree.GetAttribute("idx"), NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            {
+                position = index;
             }
             else if (subtree.LocalName is "v" or "t")
             {
                 // Reading the content leaves the reader on the node after the element — often
                 // the end of the section itself, which the loop must see rather than step over.
-                Collect(section, subtree.ReadElementContentAsString(), ref name, categories, values);
+                string text = subtree.ReadElementContentAsString();
+                if (section == "tx")
+                    name ??= text;
+                else if (section is "cat" or "xVal")
+                    categories.Add(text);
+                else if (section is "val" or "yVal" or "bubbleSize")
+                {
+                    List<double?> points = section == "bubbleSize" ? bubbles : values;
+                    if (position >= CellAddress.Rows)
+                        throw new XmlException("The chart point index extends beyond a worksheet.");
+                    Pad(points, position + 1, ref remaining);
+                    points[position++] = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                        && double.IsFinite(value) ? value : null;
+                }
                 advance = false;
             }
         }
 
-        return new ChartSeries { Name = name, Categories = categories, Values = values };
+        return new ChartSeries { Name = name, Categories = categories, Values = values, BubbleSizes = bubbles };
     }
 
-    private static void Collect(string section, string text, ref string? name, List<string> categories, List<double?> values)
+    private static void Pad(List<double?> points, int size, ref int remaining)
     {
-        switch (section)
-        {
-            case "tx":
-                name ??= text;
-                return;
-            case "cat" or "xVal":
-                categories.Add(text);
-                return;
-            case "val" or "yVal":
-                values.Add(double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-                    ? value
-                    : null);
-                return;
-        }
+        // A missing c:pt is a gap. Bound the total expansion of sparse caches per part.
+        if (size - points.Count > remaining)
+            throw new XmlException("The chart point cache exceeds the supported size.");
+        remaining -= Math.Max(0, size - points.Count);
+        while (points.Count < size)
+            points.Add(null);
     }
 
     /// <summary>The kind a plot-area element names, or nothing when it names something else.</summary>

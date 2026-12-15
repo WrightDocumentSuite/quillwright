@@ -281,10 +281,21 @@ internal static class RevisionRecorder
     }
 
     /// <summary>The identity every recorded change carries: who, when, and which change.</summary>
-    private static string Stamp(RevisionTracking tracking)
+    internal static ControlChange Control(RevisionKind kind, RevisionTracking tracking)
+    {
+        string prefix = kind == RevisionKind.Deleted ? "customXmlDelRange" : "customXmlInsRange";
+        int first = tracking.NextId();
+        int last = tracking.NextId();
+        return new ControlChange(kind, last, Start(first), End(first), Start(last), End(last));
+
+        string Start(int id) => $"<w:{prefix}Start{Stamp(tracking, id)}/>";
+        string End(int id) => $"<w:{prefix}End w:id=\"{id.ToString(CultureInfo.InvariantCulture)}\"/>";
+    }
+
+    private static string Stamp(RevisionTracking tracking, int? id = null)
     {
         var builder = new StringBuilder(64);
-        builder.Append(" w:id=\"").Append(tracking.NextId().ToString(CultureInfo.InvariantCulture)).Append('"');
+        builder.Append(" w:id=\"").Append((id ?? tracking.NextId()).ToString(CultureInfo.InvariantCulture)).Append('"');
         builder.Append(" w:author=\"").Append(SecurityElement.Escape(tracking.Author)).Append('"');
         if (tracking.Date is { } date)
         {

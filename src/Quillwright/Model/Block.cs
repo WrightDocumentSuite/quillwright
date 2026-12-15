@@ -61,8 +61,11 @@ public sealed class BlockCollection : IList<Block>
         get => _items[index];
         set
         {
-            Detach(_items[index]);
+            Block current = _items[index];
+            if (ReferenceEquals(current, value))
+                return;
             _items[index] = Attach(value);
+            Detach(current);
         }
     }
 
@@ -83,7 +86,12 @@ public sealed class BlockCollection : IList<Block>
     }
 
     /// <inheritdoc />
-    public void Insert(int index, Block item) => _items.Insert(index, Attach(item));
+    public void Insert(int index, Block item)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(index, Count);
+        _items.Insert(index, Attach(item));
+    }
 
     /// <inheritdoc />
     public bool Remove(Block item)
@@ -125,8 +133,10 @@ public sealed class BlockCollection : IList<Block>
 
     private Block Attach(Block item)
     {
-        if (item.Parent is { } previous && !ReferenceEquals(previous, _owner))
-            previous.Blocks.Remove(item);
+        ArgumentNullException.ThrowIfNull(item);
+        if (ReferenceEquals(item.Parent, _owner))
+            throw new InvalidOperationException("The block already belongs to this collection. Clone it to add another copy.");
+        item.Parent?.Blocks.Remove(item);
         item.Parent = _owner;
         return item;
     }

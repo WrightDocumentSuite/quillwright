@@ -22,6 +22,10 @@ public sealed class BlockContentControl : Block
     /// <summary>The full <c>w:sdtPr</c> element, kept verbatim so the control keeps its type and data binding.</summary>
     public string? PropertiesXml { get; set; }
 
+    internal (string? Tag, string? Alias, int? Id) LoadedProperties { get; set; }
+
+    internal ControlChange? Change { get; set; }
+
     /// <summary>The <c>w:sdtEndPr</c> element, kept verbatim.</summary>
     public string? EndPropertiesXml { get; set; }
 
@@ -43,6 +47,8 @@ public sealed class BlockContentControl : Block
             Alias = Alias,
             Id = Id,
             PropertiesXml = PropertiesXml,
+            LoadedProperties = LoadedProperties,
+            Change = Change,
             EndPropertiesXml = EndPropertiesXml,
         };
 
@@ -51,6 +57,10 @@ public sealed class BlockContentControl : Block
         return clone;
     }
 }
+
+// Word tracks the opening and closing edges of an SDT separately from the enclosed text.
+internal sealed record ControlChange(RevisionKind Kind, int HighestId,
+    string Before, string InsideStart, string InsideEnd, string After);
 
 /// <summary>The blocks inside a <see cref="BlockContentControl"/>.</summary>
 public sealed class ContentControlBody : BlockContainer

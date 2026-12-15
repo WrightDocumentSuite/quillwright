@@ -314,6 +314,7 @@ internal sealed partial class BodyReader
                     control.PropertiesXml = reader.ReadOuterXml();
                     ReadControlProperties(control.PropertiesXml, out string? tag, out string? alias, out int? id);
                     (control.Tag, control.Alias, control.Id) = (tag, alias, id);
+                    control.LoadedProperties = (tag, alias, id);
                     return;
                 case "sdtEndPr":
                     control.EndPropertiesXml = reader.ReadOuterXml();

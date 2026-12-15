@@ -89,6 +89,7 @@ public static class RevisionActions
         ArgumentNullException.ThrowIfNull(document);
         return document.Sections.Any(static section => section.Properties.ChangeXml is not null) ||
             document.AllContainers.Any(static container =>
+                container is ContentControlBody { Owner.Change: not null } ||
                 container.Blocks.Paragraphs.Any(IsRevised) || container.Blocks.OfType<Table>().Any(IsRevised));
     }
 
@@ -118,8 +119,24 @@ public static class RevisionActions
         document.ActiveTracking = null;
         try
         {
-            foreach (BlockContainer container in document.AllContainers.ToArray())
+            foreach (BlockContainer container in document.AllContainers.Reverse().ToArray())
+            {
                 resolved += ResolveContainer(container, accept);
+                if (container is ContentControlBody { Owner.Change: { } change } body)
+                {
+                    if (accept == (change.Kind == RevisionKind.Deleted) && body.Owner.Parent is { } parent)
+                    {
+                        // The boundary marks remove the wrapper only. Word can record
+                        // "remove control, keep contents" without any edits to the text.
+                        int index = parent.Blocks.IndexOf(body.Owner);
+                        parent.Blocks.RemoveAt(index);
+                        foreach (Block remaining in body.Blocks.ToArray())
+                            parent.Blocks.Insert(index++, remaining);
+                    }
+                    body.Owner.Change = null;
+                    resolved++;
+                }
+            }
 
             if (accept)
                 resolved += AcceptSectionChanges(document);
@@ -302,8 +319,16 @@ public static class RevisionActions
             paragraph.MarkFormat = paragraph.MarkFormat with { MarkRevisionXml = null };
             merged++;
 
-            if (!breakGoes || i + 1 >= container.Blocks.Count || container.Blocks[i + 1] is not Paragraph next)
+            if (!breakGoes)
                 continue;
+
+            if (i + 1 >= container.Blocks.Count || container.Blocks[i + 1] is not Paragraph next)
+            {
+                if (paragraph.IsEmpty && !paragraph.IsSectionBreakCarrier &&
+                    (container is not TableCell || container.Blocks.Count > 1))
+                    container.Blocks.RemoveAt(i);
+                continue;
+            }
 
             paragraph.MergeWithFollowing(next);
             container.Blocks.RemoveAt(i + 1);

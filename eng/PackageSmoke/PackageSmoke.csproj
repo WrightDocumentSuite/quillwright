@@ -17,7 +17,7 @@
     <PackageReference Include="Quillwright.Pdf" Version="$(SmokePackageVersion)" />
     <PackageReference Include="Quillwright.Rtf" Version="$(SmokePackageVersion)" />
     <PackageReference Include="Quillwright.Templates" Version="$(SmokePackageVersion)" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" PrivateAssets="all" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
   </ItemGroup>
 
 </Project>

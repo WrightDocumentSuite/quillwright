@@ -282,11 +282,38 @@ What follows is why.
 - **Charts, embedded objects and web extensions are read but not authored.** `document.Charts`
   gives the kind, the title and the series — from the cache in a chart part, or from the record
   stream inside the Microsoft Graph object a legacy chart is stored as ([MS-OGRAPH]).
-  The one write charts have is `document.SetChartData`: it replaces an existing chart's data —
-  names, categories, values, and bubble sizes for each series, as literals inside the part,
-  leaving how the chart looks alone. It is data replacement, not authoring: the series count is
-  fixed, a new chart cannot be made, and the rewritten stretch no longer points into the
-  embedded workbook, which keeps its old numbers for Word's own "Edit Data".
+  `document.SetChartData` changes the data of an existing chart, keeping the series count,
+  order and chart styling. The default follows `externalData` to the embedded XLSX and updates
+  the referenced cells, the formulas and the caches as one operation. An unlinked chart uses
+  literals. The returned chart replaces the previous snapshot in `document.Charts`.
+
+  ```csharp
+  Chart updated = document.SetChartData(chart, [
+      new ChartSeries { Name = "Sales", Categories = ["001", "002", "003"], Values = [7, null, 9] },
+  ], ChartDataMode.SynchronizeWorkbook);
+  ```
+
+  The example assumes one linked series. Use `SynchronizeWorkbook` when a missing workbook
+  must stop the edit. The updater follows internal package relationships and supports a
+  single row or column of A1 references on a named sheet, including quoted names. String
+  labels keep leading zeros. Supply the same labels for series sharing a category range.
+  A null name keeps the old name. A null value leaves an empty cell at that index.
+  When shortening a range, cells past its new end are cleared. Resizing a simple Excel
+  table requires all its columns to change together. Column names and filter bounds follow
+  the table. An edit that encounters a formula cell, occupied expansion, inconsistent
+  shared ranges, external link or unsupported source fails before replacing either part.
+  No spreadsheet engine runs and dependent formulas elsewhere are not recalculated.
+
+  Office ChartEx waterfall, box and whisker, treemap and sunburst charts can also be edited.
+  Keep the original point count. For treemap and sunburst, `Categories` contains the leaves.
+  The parent levels, stored in the remaining columns, stay in place. This restriction
+  preserves parent assignments and the indices of waterfall subtotals. PDF rendering of
+  these extensions depends on a usable fallback picture.
+
+  For the previous literal-only behavior, pass `ChartDataMode.ChartOnly`. This removes
+  references from rewritten values and leaves the workbook unchanged. Word's **Edit Data**
+  can then show old values. Restore the original document to recover those links.
+
   `document.EmbeddedObjects` gives the program, the display name and the bytes of an embedded
   spreadsheet or an attached file, out of the streams of its compound file ([MS-OLEDS] 2.3).
   `document.WebExtensions` gives the add-ins a document will try to load and the state they
@@ -313,10 +340,10 @@ What follows is why.
   decoded too ([MS-OFORMS]) — what each one is, what it is called, where it sits and what it
   says — while their pictures, fonts and list contents are stepped over. See
   [macros.md](macros.md).
-- **Fields are parsed and the deterministic ones evaluated; the rest are left dirty.** A
-  formula, a date, a document property or a bookmark reference is recomputed by
-  `document.UpdateFields()`; anything that needs a layout — `PAGE`, a `TOC` — keeps the result
-  it arrived with and is marked for the consumer to build. See [fields.md](fields.md).
+- **Field evaluation is split by dependency.** `document.UpdateFields()` handles formulas,
+  dates, properties and references. `Quillwright.Pdf` supplies pagination and an explicit
+  `document.UpdateTableOfContents()` to store the regenerated entries in the DOCX.
+  See [fields.md](fields.md).
 - **Revisions are recorded, read, accepted and rejected.** `document.TrackChanges(author)` opens
   a session in which every edit made through the ordinary API leaves a mark instead of
   rewriting the text; deleted text stays where it is under a `w:del` until the change is

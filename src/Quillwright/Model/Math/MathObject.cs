@@ -21,6 +21,20 @@ public sealed class MathObject : InlineObject
 {
     private readonly List<MathElement> _equations = [new()];
 
+    internal override InlineObject Copy()
+    {
+        var copy = new MathObject
+        {
+            IsDisplay = IsDisplay,
+            Justification = Justification,
+            OriginalXml = OriginalXml,
+            IsDirty = IsDirty,
+        };
+        copy._equations.Clear();
+        copy._equations.AddRange(_equations.Select(static e => e.Copy()));
+        return copy;
+    }
+
     /// <summary>
     /// The equations, one per line. An inline equation has exactly one; a display paragraph can
     /// hold several, drawn one under the other and aligned with each other.

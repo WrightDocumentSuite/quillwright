@@ -1,5 +1,6 @@
 using System.Text;
 using System.Xml;
+using System.Xml.Linq;
 using Quillwright.Model;
 using Quillwright.Primitives;
 using Quillwright.Styles;
@@ -75,6 +76,46 @@ internal sealed partial class BodyReader
         return paragraph;
     }
 
+    // Only consume the two complete pairs immediately straddling a control. Unrelated
+    // custom XML range marks must remain untouched, even when they surround an SDT.
+    internal static void RestoreControlChanges(BlockCollection blocks)
+    {
+        for (int i = blocks.Count - 2; i > 0; i--)
+        {
+            if (blocks[i] is not BlockContentControl control || control.Blocks.Count < 2 ||
+                blocks[i - 1] is not RawBlock before || blocks[i + 1] is not RawBlock after ||
+                control.Blocks[0] is not RawBlock start || control.Blocks[^1] is not RawBlock end ||
+                !before.Xml.Contains("customXml", StringComparison.Ordinal))
+                continue;
+
+            XElement first = XElement.Parse(before.Xml);
+            XNamespace w = first.Name.Namespace;
+            if (first.Name.LocalName is not ("customXmlDelRangeStart" or "customXmlInsRangeStart") ||
+                w.NamespaceName is not (DocxSchema.NsWord or DocxSchema.NsWordStrict))
+                continue;
+            string prefix = first.Name.LocalName[..^5];
+            XElement last = XElement.Parse(end.Xml);
+            if (last.Name != first.Name || !Pair(first, start, out int a) || !Pair(last, after, out int b) || a == b)
+                continue;
+
+            RevisionKind kind = prefix == "customXmlDelRange" ? RevisionKind.Deleted : RevisionKind.Inserted;
+            control.Change = new ControlChange(kind, Math.Max(a, b), before.Xml, start.Xml, end.Xml, after.Xml);
+            control.Blocks.RemoveAt(control.Blocks.Count - 1);
+            control.Blocks.RemoveAt(0);
+            blocks.RemoveAt(i + 1);
+            blocks.RemoveAt(i - 1);
+            i--;
+
+            bool Pair(XElement opening, RawBlock closing, out int id)
+            {
+                XElement element = XElement.Parse(closing.Xml);
+                return int.TryParse((string?)opening.Attribute(w + "id"), out id) &&
+                    element.Name == w + (prefix + "End") &&
+                    int.TryParse((string?)element.Attribute(w + "id"), out int other) && other == id;
+            }
+        }
+    }
+
     private BlockContentControl ReadBlockContentControl(XmlReader xml)
     {
         var control = new BlockContentControl();
@@ -86,6 +127,7 @@ internal sealed partial class BodyReader
                     control.PropertiesXml = reader.ReadOuterXml();
                     ReadControlProperties(control.PropertiesXml, out string? tag, out string? alias, out int? id);
                     (control.Tag, control.Alias, control.Id) = (tag, alias, id);
+                    control.LoadedProperties = (tag, alias, id);
                     return;
                 case "sdtEndPr":
                     control.EndPropertiesXml = reader.ReadOuterXml();
@@ -120,9 +162,16 @@ internal sealed partial class BodyReader
                     table.Rows.Add(ReadRow(reader));
                     return;
                 default:
-                    // A bookmark spanning rows, or a tag wrapped around them: not modelled,
-                    // but dropping it would lose a reference the rest of the file still makes.
-                    table.PreservedXml += reader.ReadOuterXml();
+                    string xml = reader.ReadOuterXml();
+                    if (name == "sdt" && ReadWrapped(xml, "tr", ReadRow, out TableWrapper? wrapper) is { } row)
+                    {
+                        row.Wrapper = wrapper;
+                        table.Rows.Add(row);
+                    }
+                    else
+                    {
+                        (table.Markup ??= new()).Fragments.Add((table.Rows.Count, xml));
+                    }
                     return;
             }
         });
@@ -161,12 +210,45 @@ internal sealed partial class BodyReader
                     row.Cells.Add(ReadCell(reader));
                     return;
                 default:
-                    row.PreservedXml += reader.ReadOuterXml();
+                    string xml = reader.ReadOuterXml();
+                    if (name == "sdt" && ReadWrapped(xml, "tc", ReadCell, out TableWrapper? wrapper) is { } cell)
+                    {
+                        cell.Wrapper = wrapper;
+                        row.Cells.Add(cell);
+                    }
+                    else
+                    {
+                        (row.Markup ??= new()).Fragments.Add((row.Cells.Count, xml));
+                    }
                     return;
             }
         });
 
         return row;
+    }
+
+    private static T? ReadWrapped<T>(string markup, string name, Func<XmlReader, T> read, out TableWrapper? wrapper)
+        where T : class
+    {
+        wrapper = null;
+        // XmlHelp uses line and column to check that a handler consumed its child.
+        XElement root = XElement.Parse(markup, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
+        XNamespace w = root.Name.Namespace;
+        if (root.Element(w + "sdtContent")?.Elements().Take(2).ToArray() is not [XElement child] ||
+            child.Name != w + name)
+            return null;
+
+        using XmlReader reader = child.CreateReader();
+        reader.MoveToContent();
+        T item = read(reader);
+        // Keep all wrapper metadata and namespaces, substituting only the modelled child.
+        string marker = Guid.NewGuid().ToString("N");
+        child.ReplaceWith(new XComment(marker));
+        string shell = root.ToString(SaveOptions.DisableFormatting);
+        string separator = $"<!--{marker}-->";
+        int at = shell.IndexOf(separator, StringComparison.Ordinal);
+        wrapper = new TableWrapper(shell[..at], shell[(at + separator.Length)..]);
+        return item;
     }
 
     private TableCell ReadCell(XmlReader xml)
@@ -195,7 +277,7 @@ internal sealed partial class BodyReader
         using var reader = XmlReader.Create(new StringReader(propertiesXml), Xml.XmlDefaults.ReaderSettings);
         while (reader.Read())
         {
-            if (reader.NodeType != XmlNodeType.Element)
+            if (reader.NodeType != XmlNodeType.Element || reader.Depth != 1)
                 continue;
             switch (reader.LocalName)
             {

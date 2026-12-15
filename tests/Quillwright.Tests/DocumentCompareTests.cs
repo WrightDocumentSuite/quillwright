@@ -13,6 +13,142 @@ namespace Quillwright.Tests;
 public class DocumentCompareTests
 {
     [Fact]
+    public async Task RemovingOnlyTheControlBoundaryLeavesItsText()
+    {
+        WordDocument document = WordDocument.Create();
+        document.Sections[0].Blocks.Add(new RawBlock("""
+            <w:customXmlDelRangeStart w:id="7" w:author="A"/>
+            <w:sdt><w:sdtPr><w:id w:val="3"/></w:sdtPr><w:sdtContent>
+            <w:customXmlDelRangeEnd w:id="7"/><w:p><w:r><w:t>keep</w:t></w:r></w:p>
+            <w:customXmlDelRangeStart w:id="8" w:author="A"/></w:sdtContent></w:sdt>
+            <w:customXmlDelRangeEnd w:id="8"/>
+            """));
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(document, "control removal without text changes");
+        Assert.True(loaded.HasRevisions());
+        loaded.AcceptAllRevisions();
+        Assert.False(loaded.HasRevisions());
+        Assert.Equal("keep", Assert.IsType<Paragraph>(Assert.Single(loaded.Blocks)).Text);
+    }
+
+    [Fact]
+    public async Task RevisionsInsideNestedControlsCanBeFoundAndResolved()
+    {
+        WordDocument document = WordDocument.Create();
+        var control = new BlockContentControl();
+        document.Sections[0].AddTable(1, 1)[0, 0].Blocks.Add(control);
+        control.Content.AddParagraph("draft");
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(document);
+        Assert.Single(loaded.Find("draft", new SearchOptions { IncludeSecondaryStories = false }));
+        using (loaded.TrackChanges("Author"))
+            Assert.Equal(1, loaded.Replace("draft", "final"));
+        Assert.True(loaded.HasRevisions());
+        Assert.True(loaded.AcceptAllRevisions() > 0);
+        WordDocument clean = await DocumentFixture.RoundTripAsync(loaded);
+        Assert.False(clean.HasRevisions());
+        Assert.Equal("final", Assert.Single(clean.Paragraphs, p => !p.IsEmpty).Text);
+        Assert.Equal(loaded.GetText(), clean.GetText());
+    }
+
+    [Fact]
+    public async Task ChangesInsideBlockControlsAreReversible()
+    {
+        static WordDocument WithControl(string value)
+        {
+            WordDocument document = Build("Start");
+            var control = new BlockContentControl { Tag = "Fee" };
+            document.Sections[0].Blocks.Add(control);
+            control.Content.AddParagraph(value);
+            return document;
+        }
+
+        WordDocument original = WithControl("old fee");
+        WordDocument revised = WithControl("new fee");
+        AssertRoundTrip(original, revised);
+        AssertRoundTrip(original, Build("Start"));
+        AssertRoundTrip(Build("Start"), revised);
+        WordDocument saved = await DocumentFixture.RoundTripAsync(DocumentComparer.Compare(original, revised).Document);
+        Assert.True(saved.HasRevisions());
+        saved.RejectAllRevisions();
+        Assert.Equal("old fee", Assert.Single(saved.Blocks.OfType<BlockContentControl>()).GetText());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WholeControlChangesSurviveSavingAndRemoveTheWrapper(bool deleting)
+    {
+        WordDocument with = Build("Start");
+        var control = new BlockContentControl { Id = 12 };
+        control.Content.AddParagraph("fee");
+        with.Sections[0].Blocks.Add(control);
+        WordDocument without = Build("Start");
+        ComparisonResult result = deleting ? DocumentComparer.Compare(with, without) : DocumentComparer.Compare(without, with);
+        WordDocument loaded = await DocumentFixture.RoundTripAsync(result.Document, "tracked control edges");
+        Assert.True(loaded.HasRevisions());
+        Assert.Equal(2, loaded.Blocks.Count());
+        WordDocument rejected = await DocumentFixture.RoundTripAsync(loaded, "preserved control edges");
+        loaded.AcceptAllRevisions();
+        rejected.RejectAllRevisions();
+        WordDocument removed = deleting ? loaded : rejected;
+        WordDocument kept = deleting ? rejected : loaded;
+        Assert.Single(removed.Blocks);
+        Assert.Equal("fee", Assert.Single(kept.Blocks.OfType<BlockContentControl>()).GetText());
+        Assert.False(kept.HasRevisions());
+        Assert.False(removed.HasRevisions());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChangedNoteIsNotAnIdenticalDocument(bool endnote)
+    {
+        WordDocument WithNote(string value)
+        {
+            WordDocument document = Build("Fee");
+            Paragraph p = document.Paragraphs.Single();
+            if (endnote)
+                document.AddEndnote(p, value);
+            else
+                document.AddFootnote(p, value);
+            return document;
+        }
+
+        string Notes(WordDocument doc) => (endnote ? doc.Endnotes : doc.Footnotes).Last().GetText();
+
+        WordDocument original = WithNote("10%");
+        WordDocument revised = WithNote("20%");
+        ComparisonResult result = DocumentComparer.Compare(original, revised);
+        Assert.False(result.AreIdentical);
+        WordDocument saved = await DocumentFixture.RoundTripAsync(result.Document);
+        saved.AcceptAllRevisions();
+        Assert.Equal(Notes(revised), Notes(saved));
+        result.Document.RejectAllRevisions();
+        Assert.Equal(Notes(original), Notes(result.Document));
+    }
+
+    [Theory]
+    [InlineData("Оплатить", "Оплатить до 15 мая")]
+    [InlineData("Pay", "Pay within 30 days")]
+    [InlineData("Pay today", "Pay within 30 days today")]
+    public async Task ConsecutiveInsertionsKeepReadingOrder(string before, string after)
+    {
+        WordDocument original = Build(before);
+        WordDocument revised = Build(after);
+        AssertRoundTrip(original, revised);
+        WordDocument saved = await DocumentFixture.RoundTripAsync(DocumentComparer.Compare(original, revised).Document);
+        saved.AcceptAllRevisions();
+        Assert.Equal(after, saved.GetText());
+    }
+
+    [Fact]
+    public void FinalParagraphBreakBelongsToTheEdit()
+    {
+        AssertRoundTrip(Build("A"), Build("A", "B", "C"));
+        AssertRoundTrip(Build("A", "B", "C"), Build("A"));
+        AssertRoundTrip(Build("A", ""), Build("A", "", "B"));
+    }
+
+    [Fact]
     public void IdenticalDocuments_CompareClean()
     {
         WordDocument original = Build("Same words.", "On two paragraphs.");

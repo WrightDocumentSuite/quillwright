@@ -241,12 +241,12 @@ other projects and is not shipped here, and each skip names the collection and w
 
 ## Deliberate limits
 
-The core has no layout engine, so `AutoFit` is not resolved and a field that needs a layout is
-left for Word to recompute; pagination lives in `Quillwright.Pdf`, which computes the page
-fields — `PAGEREF` included — against its own layout while rendering, without touching what
-the document stores. SmartArt survives a round trip but has no API; embedded objects, web
-extensions and macros are read but never authored, and a chart is read and its data replaced
-(`SetChartData`) but never created. A digital signature is verified — the value against the
+The core leaves `AutoFit` unresolved. `Quillwright.Pdf` computes page fields and builds linked
+heading-based tables of contents while rendering. Call [`UpdateTableOfContents()`](docs/fields.md#a-table-of-contents-with-page-numbers)
+before saving a DOCX to persist the entries. SmartArt survives a round trip but has no API.
+Embedded objects, web extensions and macros can be read. [`SetChartData`](docs/architecture.md)
+updates an existing chart and its supported embedded XLSX. Chart creation is outside the API.
+A digital signature is verified — the value against the
 signer's key, each covered part against its digest — and `DocumentSigner` signs a saved
 package the same way Word does; whether to trust a certificate stays a policy the caller
 supplies, and no XAdES qualifying properties are written. Encryption is

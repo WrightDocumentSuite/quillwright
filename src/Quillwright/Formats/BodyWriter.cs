@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Xml.Linq;
 using Quillwright.Model;
 using Quillwright.Primitives;
 using Quillwright.Styles;
@@ -65,24 +67,58 @@ internal static class BodyWriter
     /// <summary>Writes a block-level structured document tag around its content.</summary>
     public static void WriteContentControl(Utf8XmlWriter writer, BlockContentControl control, BodyWriteContext context)
     {
+        RawXml.Write(writer, control.Change?.Before);
         writer.WriteRaw("<w:sdt>"u8);
-        if (control.PropertiesXml is { } properties)
-        {
-            writer.WriteRawXml(properties);
-        }
-        else
-        {
-            writer.WriteRaw("<w:sdtPr>"u8);
-            WordXml.Value(writer, "alias"u8, control.Alias);
-            WordXml.Value(writer, "tag"u8, control.Tag);
-            WordXml.Value(writer, "id"u8, control.Id);
-            writer.WriteRaw("</w:sdtPr>"u8);
-        }
-
+        WriteControlProperties(writer, control.PropertiesXml, control.LoadedProperties, control.Tag, control.Alias, control.Id);
         RawXml.Write(writer, control.EndPropertiesXml);
         writer.WriteRaw("<w:sdtContent>"u8);
+        RawXml.Write(writer, control.Change?.InsideStart);
         WriteBlocks(writer, control.Blocks, context);
+        RawXml.Write(writer, control.Change?.InsideEnd);
         writer.WriteRaw("</w:sdtContent></w:sdt>"u8);
+        RawXml.Write(writer, control.Change?.After);
+    }
+
+    internal static void WriteControlProperties(Utf8XmlWriter writer, string? xml,
+        (string? Tag, string? Alias, int? Id) original, string? tag, string? alias, int? id)
+    {
+        if (xml == null)
+        {
+            writer.WriteRaw("<w:sdtPr>"u8);
+            WordXml.Value(writer, "alias"u8, alias);
+            WordXml.Value(writer, "tag"u8, tag);
+            WordXml.Value(writer, "id"u8, id);
+            writer.WriteRaw("</w:sdtPr>"u8);
+            return;
+        }
+        if (original == (tag, alias, id))
+        {
+            writer.WriteRawXml(xml);
+            return;
+        }
+
+        // Raw properties supplied by callers can inherit the w prefix from the document.
+        XElement root = XElement.Parse($"<root xmlns:w=\"{DocxSchema.NsWord}\">{xml}</root>",
+            LoadOptions.PreserveWhitespace).Elements().Single();
+        XNamespace w = root.Name.Namespace;
+        if (original.Tag != tag)
+            Set("tag", tag);
+        if (original.Alias != alias)
+            Set("alias", alias);
+        if (original.Id != id)
+            Set("id", id?.ToString(CultureInfo.InvariantCulture));
+        writer.WriteRawXml(root.ToString(SaveOptions.DisableFormatting));
+
+        void Set(string name, string? value)
+        {
+            XElement? property = root.Element(w + name);
+            if (value == null)
+                property?.Remove();
+            else if (property == null)
+                root.Add(new XElement(w + name, new XAttribute(w + "val", value)));
+            else
+                property.SetAttributeValue(w + "val", value);
+        }
     }
 
     /// <summary>Writes one paragraph, including its properties and any section break it carries.</summary>
@@ -119,8 +155,12 @@ internal static class BodyWriter
         RawXml.Write(writer, table.GridChangeXml);
         writer.WriteRaw("</w:tblGrid>"u8);
 
-        foreach (TableRow row in table.Rows)
+        int rowFragment = 0;
+        for (int r = 0; r < table.Rows.Count; r++)
         {
+            TableRow row = table.Rows[r];
+            WriteFragments(writer, table.Markup, ref rowFragment, r);
+            RawXml.Write(writer, row.Wrapper?.Prefix);
             writer.WriteRaw("<w:tr"u8);
             if (row.Attributes is { } rowAttributes)
                 writer.WriteRawXml(rowAttributes);
@@ -130,27 +170,61 @@ internal static class BodyWriter
             RawXml.Write(writer, row.PropertyExceptionsXml);
             TableFormatWriter.WriteRow(writer, row.Format);
 
-            foreach (TableCell cell in row.Cells)
+            int cellFragment = 0;
+            for (int c = 0; c < row.Cells.Count; c++)
             {
+                TableCell cell = row.Cells[c];
+                WriteFragments(writer, row.Markup, ref cellFragment, c);
+                RawXml.Write(writer, cell.Wrapper?.Prefix);
                 writer.WriteRaw("<w:tc"u8);
                 if (cell.Attributes is { } cellAttributes)
                     writer.WriteRawXml(cellAttributes);
                 writer.WriteRaw(">"u8);
                 TableFormatWriter.WriteCell(writer, cell.Format);
 
-                // A cell must end with a paragraph; an empty one would make Word repair the file.
-                if (cell.Blocks.Count == 0 || cell.Blocks[^1] is not Paragraph)
-                    cell.Blocks.Add(new Paragraph());
+                // A wrapped paragraph already terminates the cell. Appending a second one
+                // outside the wrapper creates a visible blank line on every round trip.
                 WriteBlocks(writer, cell.Blocks, context);
+                if (!HasTerminalParagraph(cell.Blocks))
+                    writer.WriteRaw("<w:p/>"u8);
                 writer.WriteRaw("</w:tc>"u8);
+                RawXml.Write(writer, cell.Wrapper?.Suffix);
             }
 
-            RawXml.Write(writer, row.PreservedXml);
+            WriteFragments(writer, row.Markup, ref cellFragment, int.MaxValue);
             writer.WriteRaw("</w:tr>"u8);
+            RawXml.Write(writer, row.Wrapper?.Suffix);
         }
 
-        RawXml.Write(writer, table.PreservedXml);
+        WriteFragments(writer, table.Markup, ref rowFragment, int.MaxValue);
         writer.WriteRaw("</w:tbl>"u8);
+    }
+
+    private static bool HasTerminalParagraph(BlockCollection blocks)
+    {
+        for (int i = blocks.Count - 1; i >= 0; i--)
+        {
+            switch (blocks[i])
+            {
+                case Paragraph:
+                    return true;
+                case Table:
+                    return false;
+                case BlockContentControl control:
+                    return HasTerminalParagraph(control.Blocks);
+                case AlternateContentBlock alternate:
+                    return HasTerminalParagraph(alternate.Blocks);
+            }
+        }
+        return false;
+    }
+
+    private static void WriteFragments(Utf8XmlWriter writer, TableMarkup? markup, ref int index, int before)
+    {
+        if (markup is null)
+            return;
+        while (index < markup.Fragments.Count && markup.Fragments[index].Before <= before)
+            writer.WriteRawXml(markup.Fragments[index++].Xml);
     }
 
     /// <summary>
@@ -163,7 +237,7 @@ internal static class BodyWriter
     /// therefore taken from the cells of the widest row where they are known, and the rest of
     /// a page's usable width is split evenly between the columns that are not.
     /// </remarks>
-    private static IEnumerable<Length> GridColumns(Table table)
+    internal static IEnumerable<Length> GridColumns(Table table)
     {
         if (table.Grid.Count > 0)
             return table.Grid;
