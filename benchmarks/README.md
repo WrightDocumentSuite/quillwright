@@ -1,18 +1,12 @@
 # Quillwright benchmarks
 
-Latest measured run: **2026-11-09**, **Quillwright 0.2.5**.
+We measured **Quillwright 0.3.0** on **15 December 2026**.
 
 - [Results, environment, limitations and reproduction commands](../docs/benchmarks.md)
-- [Machine-readable snapshot and source/assembly hashes](../docs/benchmark-results/2026-11-09.json)
-- [Raw BenchmarkDotNet reports](../docs/benchmark-results/2026-11-09/)
+- [Snapshot with source and assembly hashes](../docs/benchmark-results/2026-12-15.json)
+- [Raw BenchmarkDotNet reports](../docs/benchmark-results/2026-12-15/)
 - [Website charts](https://wrightsuite.com/#benchmarks)
 
-The measured source is [`afc415dd3947`](https://github.com/WrightDocumentSuite/quillwright/tree/afc415dd3947fce79dc79663a84cd93526d528f2).
-The benchmark project is [Quillwright.Benchmarks](Quillwright.Benchmarks/).
+Use the [measured source `5e19f43a5100`](https://github.com/WrightDocumentSuite/quillwright/tree/5e19f43a5100c60a722bd436de8f789dbb7f757f) and the [Quillwright.Benchmarks project](Quillwright.Benchmarks/). Run the classes sequentially with the commands in the report.
 
-The run used a shared Windows Server 2025 host with an Intel Xeon Gold 5412U,
-.NET SDK 10.0.403, runtime 10.0.14 and BenchmarkDotNet 0.15.8. Timing tables
-include confidence margins; allocations use binary KiB/MiB per operation.
-Results from the August i7-8700 run are a different hardware baseline, not
-evidence of a code speedup. Follow the report's pinned source and per-class
-commands when reproducing; a normal build alone does not refresh measurements.
+We ran BenchmarkDotNet 0.15.8 with .NET SDK 10.0.404 and runtime 10.0.15 on a shared 12th Gen Intel Core i3-12100F with Ubuntu 24.04.4 LTS. The November run used a Windows server with a Xeon Gold 5412U. Compare methods on the same host and workload.

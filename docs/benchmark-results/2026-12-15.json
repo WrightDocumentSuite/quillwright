@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 1,
+  "measuredDate": "2026-12-15",
+  "library": "Quillwright",
+  "version": "0.3.0",
+  "sourceRepository": "https://github.com/WrightDocumentSuite/quillwright.git",
+  "sourceCommit": "5e19f43a5100c60a722bd436de8f789dbb7f757f",
+  "sourceTag": "v0.3.0",
+  "runId": "20261215T151948Z",
+  "startedUtc": "2026-12-15T15:22:12Z",
+  "endedUtc": "2026-12-15T15:42:00Z",
+  "host": {
+    "os": "Ubuntu 24.04.4 LTS",
+    "build": "6.8.0-142-generic",
+    "cpu": [
+      {
+        "Name": "12th Gen Intel(R) Core(TM) i3-12100F",
+        "NumberOfCores": 4,
+        "NumberOfLogicalProcessors": 8
+      }
+    ],
+    "memoryGiB": 31.18,
+    "shared": true,
+    "culture": "C.UTF-8",
+    "cpuFrequency": {
+      "scaling_driver": "intel_pstate",
+      "scaling_governor": "powersave",
+      "energy_performance_preference": "balance_performance",
+      "cpuinfo_max_freq": "4300000"
+    },
+    "processPriority": "normal",
+    "fonts": [
+      {
+        "Name": "DejaVuSans-Bold.ttf",
+        "SHA256": "5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895"
+      },
+      {
+        "Name": "DejaVuSans.ttf",
+        "SHA256": "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280"
+      },
+      {
+        "Name": "DejaVuSansMono-Bold.ttf",
+        "SHA256": "3a3c502eeff669a231549e80df9f7c49de109bafe303170409e905d0b31a38fe"
+      },
+      {
+        "Name": "DejaVuSansMono-BoldOblique.ttf",
+        "SHA256": "a5251173370e30760e6919711dcd33e149d216ca4814eb74332bda03fcc7e834"
+      },
+      {
+        "Name": "DejaVuSansMono-Oblique.ttf",
+        "SHA256": "3d7955616e69721f7edb8e1b7a580f8fbd7d737111c6b54266ddc1d9ef13202f"
+      },
+      {
+        "Name": "DejaVuSansMono.ttf",
+        "SHA256": "c805f9436dbc268644c1d9584f01a601a653e028e08fd74b9b949f6cf8304d88"
+      },
+      {
+        "Name": "DejaVuSerif-Bold.ttf",
+        "SHA256": "847b33e13925f19ff87e4d934d6b3cf7cac35ce16424f6f670e40c2f377cf2df"
+      },
+      {
+        "Name": "DejaVuSerif.ttf",
+        "SHA256": "8f2c103bfa3fd5de71f1b92b18f21906b5a26871fb7e19a9a4c9af539c3cc7ab"
+      }
+    ],
+    "benchmarkDotNetOsVersion": "Linux Ubuntu 24.04.4 LTS (Noble Numbat)"
+  },
+  "sdkVersion": "10.0.404",
+  "runtimeVersion": ".NET 10.0.15 (10.0.15, 10.0.1526.53008)",
+  "benchmarkDotNetVersion": "0.15.8",
+  "assemblies": [
+    {
+      "File": "BenchmarkDotNet.Annotations.dll",
+      "ProductVersion": "0.15.8+1e8238ef6c08e18821edae83ac8d6b0a2bb1bb98",
+      "FileVersion": "0.15.8",
+      "SHA256": "4b5d273032cae7c8fc97e16713b8d4f1ee3a2aa28a0e2bd0695232fb9dd7d558"
+    },
+    {
+      "File": "BenchmarkDotNet.dll",
+      "ProductVersion": "0.15.8+1e8238ef6c08e18821edae83ac8d6b0a2bb1bb98",
+      "FileVersion": "0.15.8",
+      "SHA256": "d460626b2e1a9fa2f786e09e6c85cdf4d7b73deca636450a0e23892c8ce6192b"
+    },
+    {
+      "File": "DocumentFormat.OpenXml.Framework.dll",
+      "ProductVersion": "3.5.1+Branch.main.Sha.3139fdfd27414548a41555f7848d5728f6e71a42.3139fdfd27414548a41555f7848d5728f6e71a42",
+      "FileVersion": "3.5.1",
+      "SHA256": "ff3ed8318388d84fa5bbc5736df6144ecfa3165c0b95f6b45b5330f463edf7ae"
+    },
+    {
+      "File": "DocumentFormat.OpenXml.dll",
+      "ProductVersion": "3.5.1+Branch.main.Sha.3139fdfd27414548a41555f7848d5728f6e71a42.3139fdfd27414548a41555f7848d5728f6e71a42",
+      "FileVersion": "3.5.1",
+      "SHA256": "ee2a31ff79db570e2eb98ec7513b222f2b8c6bfcb638d66c2cec8255b0bbe499"
+    },
+    {
+      "File": "Inkwright.dll",
+      "ProductVersion": "0.2.0+9533264f8a737a936986b4986b4670b4c4df90d7",
+      "FileVersion": "0.2.0.0",
+      "SHA256": "1e2c3b756e561ff5fca8c06f4737b22fc822400a3b8744ee2d13b737323a9bf8"
+    },
+    {
+      "File": "Quillwright.Benchmarks.dll",
+      "ProductVersion": "0.3.0+5e19f43a5100c60a722bd436de8f789dbb7f757f",
+      "FileVersion": "0.3.0.0",
+      "SHA256": "30d2ae5f56cefd3bfb01e46dde148cf18a1b502ae784d1412c160ea6cac86dd4"
+    },
+    {
+      "File": "Quillwright.Doc.dll",
+      "ProductVersion": "0.3.0+5e19f43a5100c60a722bd436de8f789dbb7f757f",
+      "FileVersion": "0.3.0.0",
+      "SHA256": "00056866458251e230750f292599dcf8488594b9c5a0b4589e9ec681713322bb"
+    },
+    {
+      "File": "Quillwright.Pdf.dll",
+      "ProductVersion": "0.3.0+5e19f43a5100c60a722bd436de8f789dbb7f757f",
+      "FileVersion": "0.3.0.0",
+      "SHA256": "493f4bac108ab814bdcdec02074c940221cf336f13493b28d53ace90caccaf99"
+    },
+    {
+      "File": "Quillwright.dll",
+      "ProductVersion": "0.3.0+5e19f43a5100c60a722bd436de8f789dbb7f757f",
+      "FileVersion": "0.3.0.0",
+      "SHA256": "6b387d6b854e8ce4a973e95922739649ef722b3dbc7b4b48defbe67431656ae2"
+    }
+  ],
+  "primaryPass": 1,
+  "measuredPasses": 1,
+  "rows": [
+    {
+      "passNumber": 1,
+      "benchmarkClass": "GenerationBenchmarks",
+      "method": "QuillwrightStreaming",
+      "methodTitle": "'Quillwright streaming'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 9581059.486111112,
+      "medianNs": 9599797.609375,
+      "errorNs": 434604.9271516567,
+      "standardDeviationNs": 258626.42115138198,
+      "n": 9,
+      "cv": 0.026993509593202278,
+      "allocatedBytes": 18689416,
+      "reportedAllocatedBytes": 18689416,
+      "allocationNote": null,
+      "reportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3",
+      "reportFile": "2026-12-15/pass-1/GenerationBenchmarks.json",
+      "originalReportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "GenerationBenchmarks",
+      "method": "QuillwrightModel",
+      "methodTitle": "'Quillwright model'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 16022386.0546875,
+      "medianNs": 15852342.5,
+      "errorNs": 1106264.9090686948,
+      "standardDeviationNs": 578597.938397175,
+      "n": 8,
+      "cv": 0.03611184603980384,
+      "allocatedBytes": 19219032,
+      "reportedAllocatedBytes": 19219032,
+      "allocationNote": null,
+      "reportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3",
+      "reportFile": "2026-12-15/pass-1/GenerationBenchmarks.json",
+      "originalReportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "GenerationBenchmarks",
+      "method": "OpenXmlSdk",
+      "methodTitle": "'Open XML SDK'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 19674045.3625,
+      "medianNs": 19473499.75,
+      "errorNs": 723341.761047865,
+      "standardDeviationNs": 478445.7885693766,
+      "n": 10,
+      "cv": 0.02431862790564289,
+      "allocatedBytes": 19630144,
+      "reportedAllocatedBytes": 19630144,
+      "allocationNote": null,
+      "reportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3",
+      "reportFile": "2026-12-15/pass-1/GenerationBenchmarks.json",
+      "originalReportSha256": "5e00a1f545d10cbe69f524d747124237dad7df5b3f78c1ec217bfa52e110a9a3"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "LegacyBenchmarks",
+      "method": "Write",
+      "methodTitle": "'Write .doc'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 24443496.79375,
+      "medianNs": 24828310.453125,
+      "errorNs": 2894072.970489785,
+      "standardDeviationNs": 1914250.080815779,
+      "n": 10,
+      "cv": 0.07831326659061469,
+      "allocatedBytes": 50624678,
+      "reportedAllocatedBytes": 50624678,
+      "allocationNote": null,
+      "reportSha256": "09f6d9e505784971b7eb57bafa60174533ce4b9e1abf49552ec59938ffd74bb6",
+      "reportFile": "2026-12-15/pass-1/LegacyBenchmarks.json",
+      "originalReportSha256": "09f6d9e505784971b7eb57bafa60174533ce4b9e1abf49552ec59938ffd74bb6"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "LegacyBenchmarks",
+      "method": "Read",
+      "methodTitle": "'Read .doc'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 37590251.69166667,
+      "medianNs": 36474693.125,
+      "errorNs": 10114989.26409366,
+      "standardDeviationNs": 6690439.119427298,
+      "n": 10,
+      "cv": 0.1779833552141523,
+      "allocatedBytes": 53790322,
+      "reportedAllocatedBytes": 53790322,
+      "allocationNote": null,
+      "reportSha256": "09f6d9e505784971b7eb57bafa60174533ce4b9e1abf49552ec59938ffd74bb6",
+      "reportFile": "2026-12-15/pass-1/LegacyBenchmarks.json",
+      "originalReportSha256": "09f6d9e505784971b7eb57bafa60174533ce4b9e1abf49552ec59938ffd74bb6"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "PdfBenchmarks",
+      "method": "Prose",
+      "methodTitle": "'Prose to PDF'",
+      "parameters": "Paragraphs=2000",
+      "meanNs": 83564583.01666667,
+      "medianNs": 82051532,
+      "errorNs": 5514836.957889539,
+      "standardDeviationNs": 3647723.191492056,
+      "n": 10,
+      "cv": 0.04365154542522554,
+      "allocatedBytes": 116623399,
+      "reportedAllocatedBytes": 116623399,
+      "allocationNote": null,
+      "reportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40",
+      "reportFile": "2026-12-15/pass-1/PdfBenchmarks.json",
+      "originalReportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "PdfBenchmarks",
+      "method": "Tagged",
+      "methodTitle": "'Prose to tagged PDF'",
+      "parameters": "Paragraphs=2000",
+      "meanNs": 91474114.46666667,
+      "medianNs": 86999844.83333334,
+      "errorNs": 17177930.84758731,
+      "standardDeviationNs": 11362137.668448927,
+      "n": 10,
+      "cv": 0.12421150764557891,
+      "allocatedBytes": 127676880,
+      "reportedAllocatedBytes": 127676880,
+      "allocationNote": null,
+      "reportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40",
+      "reportFile": "2026-12-15/pass-1/PdfBenchmarks.json",
+      "originalReportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "PdfBenchmarks",
+      "method": "Tabular",
+      "methodTitle": "'Table to PDF'",
+      "parameters": "Paragraphs=2000",
+      "meanNs": 38248375.5,
+      "medianNs": 39886784.5,
+      "errorNs": 5612282.56042581,
+      "standardDeviationNs": 3339779.3315553963,
+      "n": 9,
+      "cv": 0.08731820078359659,
+      "allocatedBytes": 65417808,
+      "reportedAllocatedBytes": 65417808,
+      "allocationNote": null,
+      "reportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40",
+      "reportFile": "2026-12-15/pass-1/PdfBenchmarks.json",
+      "originalReportSha256": "26a3e59a6683c30fdfb6f2b061614463c18573e2b93a87c18bafd00f7ac7bf40"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "ReadingBenchmarks",
+      "method": "QuillwrightModel",
+      "methodTitle": "'Quillwright model'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 19723099.902777776,
+      "medianNs": 19739614.21875,
+      "errorNs": 209256.8994725995,
+      "standardDeviationNs": 124525.42442747734,
+      "n": 9,
+      "cv": 0.006313684209952175,
+      "allocatedBytes": null,
+      "reportedAllocatedBytes": 0,
+      "allocationNote": "Export reports zero bytes with nonzero GC collections; allocation total excluded from comparisons.",
+      "reportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566",
+      "reportFile": "2026-12-15/pass-1/ReadingBenchmarks.json",
+      "originalReportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "ReadingBenchmarks",
+      "method": "QuillwrightStreaming",
+      "methodTitle": "'Quillwright streaming text'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 14224643.5734375,
+      "medianNs": 14197457.6015625,
+      "errorNs": 223155.24341793932,
+      "standardDeviationNs": 147603.37666087292,
+      "n": 10,
+      "cv": 0.010376595792987126,
+      "allocatedBytes": null,
+      "reportedAllocatedBytes": 0,
+      "allocationNote": "Export reports zero bytes with nonzero GC collections; allocation total excluded from comparisons.",
+      "reportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566",
+      "reportFile": "2026-12-15/pass-1/ReadingBenchmarks.json",
+      "originalReportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566"
+    },
+    {
+      "passNumber": 1,
+      "benchmarkClass": "ReadingBenchmarks",
+      "method": "OpenXmlSdk",
+      "methodTitle": "'Open XML SDK'",
+      "parameters": "Paragraphs=20000",
+      "meanNs": 29939876.333333336,
+      "medianNs": 29911151.333333332,
+      "errorNs": 616684.7497112284,
+      "standardDeviationNs": 322538.04843568255,
+      "n": 8,
+      "cv": 0.010772858406117972,
+      "allocatedBytes": 16539160,
+      "reportedAllocatedBytes": 16539160,
+      "allocationNote": null,
+      "reportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566",
+      "reportFile": "2026-12-15/pass-1/ReadingBenchmarks.json",
+      "originalReportSha256": "46ed37afc2bd951a901710b7c1d46037881fa657cd5118d39dd63b5aec763566"
+    }
+  ]
+}

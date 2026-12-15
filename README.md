@@ -170,17 +170,19 @@ await markdown.SaveAsync("quarterly-markdown");
 
 ## Performance
 
-Measured on 2026-11-09 with Quillwright 0.2.5, .NET SDK 10.0.403 and runtime 10.0.14 on a shared Xeon Gold 5412U server. Full confidence intervals, exact versions and source commit are in [docs/benchmarks.md](docs/benchmarks.md).
+We measured Quillwright 0.3.0 on 15 December 2026 using .NET SDK 10.0.404 and runtime 10.0.15 on a shared 12th Gen Intel Core i3-12100F running Ubuntu 24.04.4 LTS. See [the full report](docs/benchmarks.md) for confidence margins, sample counts, assembly versions and the source commit.
 
 20,000 paragraphs.
 
-| Method | Write mean | Allocated | Read mean | Allocated |
+| Method | Write time | Allocated | Read time | Allocated |
 | --- | ---: | ---: | ---: | ---: |
-| QuillwrightStreaming | 12.350 ms | 17.824 MiB | 19.335 ms | 18.839 MiB |
-| QuillwrightModel | 19.537 ms | 18.328 MiB | 21.108 ms | 20.343 MiB |
-| OpenXmlSdk | 27.021 ms | 18.721 MiB | 41.831 ms | 15.772 MiB |
+| QuillwrightStreaming | 9.581 ± 0.435 ms | 17.824 MiB | 14.225 ± 0.223 ms | unavailable |
+| QuillwrightModel | 16.022 ± 1.106 ms | 18.329 MiB | 19.723 ± 0.209 ms | unavailable |
+| OpenXmlSdk | 19.674 ± 0.723 ms | 18.721 MiB | 29.940 ± 0.617 ms | 15.773 MiB |
 
-Shared-host timings include background-load variation. Compare methods within this snapshot; the older i7-8700 tables describe a different environment.
+Times are means ± the reported confidence margin. Allocations cover managed memory per operation. Compare methods on the same input. The November measurements used different hardware and a different OS.
+
+An unavailable allocation means the exporter reported zero bytes while recording garbage collections. See the report for the counters.
 
 ## Packages
 
