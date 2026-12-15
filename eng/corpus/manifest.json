@@ -58,6 +58,8 @@
     "Quillwright.Doc.Tests.OfficeArtInventoryTests.TheInventory_IsWorthWritingDown",
     "Quillwright.Doc.Tests.OfficeArtInventoryTests.WhatTheCorpusDrawsIsRectanglesPicturesAndLettering",
     "Quillwright.Doc.Tests.WordOracleCompareTests.ARedline_ShowsItsRevisionsInWord",
+    "Quillwright.Doc.Tests.WordOracleCompareTests.ResolvingAWholeControlRemovalInWordAlsoResolvesTheWrapper",
+    "Quillwright.Doc.Tests.WordOracleCompareTests.WordResolvesTheTextOfAComparisonInBothDirections",
     "Quillwright.Doc.Tests.WordOracleMacroTests.AProjectCopiedThroughASave_IsStillAProjectToWord",
     "Quillwright.Doc.Tests.WordOracleMacroTests.TheFixtureItself_HasAProjectToWord",
     "Quillwright.Doc.Tests.WordOracleSignatureTests.ASignedPackage_ShowsItsSignatureInWord",
@@ -84,11 +86,11 @@
     "Quillwright.Tests.PartRelationshipTests.TheCorpusHeaderWatermarkImage_ResolvesAgainstTheHeaderPart"
   ],
   "minimumResultsByFile": {
-    "Quillwright.Doc.Tests.trx": 297,
+    "Quillwright.Doc.Tests.trx": 301,
     "Quillwright.Pdf.Tests.trx": 280,
     "Quillwright.Rtf.Tests.trx": 82,
     "Quillwright.Templates.Tests.trx": 15,
     "Quillwright.Tests.trx": 1551
   },
-  "minimumTestResults": 2225
+  "minimumTestResults": 2229
 }

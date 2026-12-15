@@ -74,6 +74,23 @@ byte-identical rebuild indefinitely. `global.json` fixes the SDK servicing patch
 committed lock files constrain dependency restoration, while external infrastructure can change. `SHA256SUMS` instead freezes the
 exact candidate bytes that were reviewed and passed to the protected publish job.
 
+## Word comparison checks
+
+The hosted corpus runner has no desktop Word. Its manifest allows the two comparison
+theories to skip there, just like the redline test. Each theory has an accept case and a
+reject case. Both cases must remain discoverable even on a runner without Word.
+
+On a Windows machine with Word installed, use a fresh PowerShell session to check that
+Word resolves the text and content control wrappers in both directions.
+
+```powershell
+$env:QUILLWRIGHT_WORD_ORACLE = '1'
+dotnet test tests/Quillwright.Doc.Tests/Quillwright.Doc.Tests.csproj -c Release --filter FullyQualifiedName~WordOracleCompareTests
+```
+
+Check for five passes and zero skips. A corpus run without Word cannot validate the
+results of accepting or rejecting revisions in Word.
+
 ## Prepare a release
 
 1. Update `Version` in `Directory.Build.props` and the changelog. Confirm that
