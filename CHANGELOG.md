@@ -6,6 +6,14 @@ Notable changes to Quillwright are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+### Changed
+
+- PDF export now requires Inkwright 0.2.1. An application can again install it next to the reports,
+  signatures and stamps of that version. When an application also uses `Cellwright.Pdf`, upgrade
+  that to 0.2.2 together with this package.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
@@ -167,7 +175,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.4...v0.2.5

@@ -186,22 +186,22 @@
       "quillwright.doc": {
         "type": "Project",
         "dependencies": {
-          "Quillwright": "[0.3.0, )"
+          "Quillwright": "[0.3.1, )"
         }
       },
       "quillwright.pdf": {
         "type": "Project",
         "dependencies": {
-          "Inkwright": "[0.2.0, 0.2.0]",
-          "Quillwright": "[0.3.0, )",
+          "Inkwright": "[0.2.1, 0.2.1]",
+          "Quillwright": "[0.3.1, )",
           "System.Security.Cryptography.Pkcs": "[10.0.13, )"
         }
       },
       "Inkwright": {
         "type": "CentralTransitive",
-        "requested": "[0.2.0, 0.2.0]",
-        "resolved": "0.2.0",
-        "contentHash": "XD8I954TUBcH7X74FQYNPu3sZee9MQYUJ8/H1zpEg72wE2MByXodE/YkcyPbcoh8HbnsA9P0Vx02dQ50TyGTIw==",
+        "requested": "[0.2.1, 0.2.1]",
+        "resolved": "0.2.1",
+        "contentHash": "Hufu8s9Ujyw5xsml+K05HQrdfoRs8fOEN85R9o4heIXOgJwaeaYzfz0uOOXx3vWNHTInDl+ISBv4F/dxiIKcXA==",
         "dependencies": {
           "System.Security.Cryptography.Pkcs": "10.0.13"
         }

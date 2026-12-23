@@ -122,7 +122,7 @@
       "quillwright.rtf": {
         "type": "Project",
         "dependencies": {
-          "Quillwright": "[0.3.0, )"
+          "Quillwright": "[0.3.1, )"
         }
       }
     }
