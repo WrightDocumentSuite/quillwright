@@ -314,6 +314,9 @@ keeping their own direction inside them. Arabic is joined into its letterforms â
 medial, final, and the lam-alef ligature â€” using the Unicode presentation forms, so any font
 that carries Arabic carries them. A right-to-left run takes the complex-script font, weight and
 size the format names for it, and a `bidiVisual` table draws its first column at its right edge.
+Naming only `FontAscii` on right-to-left text therefore changes nothing: the theme's complex-script
+slot still answers, which is Arial by default, and a server that stands Liberation Sans in for Arial
+has no Arabic in it. Set `FontComplexScript` as well.
 The whole line is mirrored, not only its words: tab stops count from the right edge, and the left
 and the right indent change sides.
 

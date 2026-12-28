@@ -25,6 +25,9 @@ Notable changes to Quillwright are recorded here. The format follows
   are now warnings. `PdfExportRefusal.Omissions` stops only on ink missing from the page.
 - `RunFormat.Merge` treats a font name and a theme font as one property for each slot: the layer
   above that states either replaces both, as in Word.
+- PDF export draws a right-to-left run in its complex-script font even when the run names only a
+  Latin one, as Word does. Set `FontComplexScript` next to `FontAscii`; otherwise the theme decides,
+  which is Arial unless the document says otherwise.
 - `Chart.Title` no longer returns the title of an axis when the chart has none.
 
 ### Fixed

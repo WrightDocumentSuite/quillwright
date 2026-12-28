@@ -15,7 +15,7 @@ public sealed class RtlTests
     {
         Paragraph paragraph = document.Sections[0].AddParagraph();
         paragraph.Format = paragraph.Format with { RightToLeft = true };
-        paragraph.AppendText(text, RunFormat.Default with { FontAscii = font, RightToLeft = true });
+        paragraph.AppendText(text, RunFormat.Default with { FontAscii = font, FontComplexScript = font, RightToLeft = true });
         return paragraph;
     }
 
@@ -103,6 +103,35 @@ public sealed class RtlTests
         Assert.Contains(letters, letter => letter.Text == "\uFEFC");
         Assert.DoesNotContain(letters, letter => letter.Text.Length == 1
             && letter.Text[0] is >= '\u0621' and <= '\u064A');
+    }
+
+    [Fact]
+    public void ALatinFontAloneDoesNotNameTheFontOfARightToLeftRun()
+    {
+        // A new document leaves the complex-script font to the theme, as Word does.
+        WordDocument themed = WordDocument.Create();
+        AddRunNamingOnlyALatinFont(themed);
+
+        WordDocument named = WordDocument.Create();
+        named.Styles.DefaultRunFormat = named.Styles.DefaultRunFormat with
+        {
+            FontComplexScript = "Complex Face Nobody Has",
+            FontComplexScriptTheme = null,
+        };
+        AddRunNamingOnlyALatinFont(named);
+
+        using Rendered fromTheme = Rendered.Of(themed);
+        using Rendered fromDefaults = Rendered.Of(named);
+
+        // No machine has these faces, so a warning would tell that one was looked for.
+        Assert.DoesNotContain("Latin Face Nobody Has", fromTheme.Diagnostics.SubstitutedFonts);
+        Assert.DoesNotContain("Latin Face Nobody Has", fromDefaults.Diagnostics.SubstitutedFonts);
+        Assert.Contains("Complex Face Nobody Has", fromDefaults.Diagnostics.SubstitutedFonts);
+
+        static void AddRunNamingOnlyALatinFont(WordDocument document) =>
+            document.Sections[0].AddParagraph().AppendText(
+                "\u05E9\u05DC\u05D5\u05DD",
+                RunFormat.Default with { FontAscii = "Latin Face Nobody Has", RightToLeft = true });
     }
 
     [Fact]
