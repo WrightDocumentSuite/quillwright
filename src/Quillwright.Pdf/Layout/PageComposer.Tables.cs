@@ -190,7 +190,8 @@ internal sealed partial class PageComposer
 
     /// <summary>
     /// How tall a cell is drawn: its own row, or every row it reaches across, never past the
-    /// bottom of the page it is being drawn on.
+    /// bottom of the page it is being drawn on. A footer lies below the bottom of the body, so there
+    /// the page itself is the limit.
     /// </summary>
     private double Spanned(TableBox box, int index, CellBox cell, double height)
     {
@@ -201,7 +202,8 @@ internal sealed partial class PageComposer
         for (int i = index; i < box.Rows.Count && i < index + cell.RowSpan; i++)
             total += box.Rows[i].Height;
 
-        return Math.Min(total, Current.Geometry.ContentBottom - _cursor);
+        double bottom = _frame is { } frame ? frame.Page.Height : Current.Geometry.ContentBottom;
+        return Math.Max(height, Math.Min(total, bottom - _cursor));
     }
 
     private void DrawEdges(CellBox cell, double left, double top, double width, double height)

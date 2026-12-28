@@ -179,6 +179,44 @@ public sealed class ChartTests
         Assert.Equal(2, content.Split('\n').Count(static line => line == "f"));
     }
 
+    /// <summary>What a chart says about its looks and is not drawn has to be said.</summary>
+    [Theory]
+    [InlineData("chart-details", PdfExportWarningKind.ContentSkipped, "</c:val>", "</c:val><c:dLbls><c:showVal val=\"1\"/></c:dLbls>")]
+    [InlineData("chart-details", PdfExportWarningKind.ContentSkipped, "</c:barChart>", "</c:barChart><c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Tons</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>")]
+    [InlineData("chart-style", PdfExportWarningKind.LayoutApproximated, "<c:ser>", "<c:barDir val=\"bar\"/><c:ser>")]
+    [InlineData("chart-style", PdfExportWarningKind.LayoutApproximated, "</c:barChart>", "</c:barChart><c:lineChart/>")]
+    [InlineData("chart-style", PdfExportWarningKind.LayoutApproximated, "<c:cat>", "<c:spPr/><c:cat>")]
+    public async Task WhatAChartSaysAboutItsLooks_IsReported(string subject, PdfExportWarningKind kind, string place, string markup)
+    {
+        string part = Bars(("North", 3), ("South", 5)).Replace(place, markup, StringComparison.Ordinal);
+        using Rendered rendered = Rendered.Of(await LoadAsync(part));
+
+        PdfExportWarning warning = Assert.Single(
+            rendered.Diagnostics, static warning => warning.Kind != PdfExportWarningKind.FontSubstituted);
+        Assert.Equal((kind, subject), (warning.Kind, warning.Subject));
+    }
+
+    [Fact]
+    public async Task LabelsThatAreSwitchedOff_AreNotReported()
+    {
+        string part = Bars(("North", 3), ("South", 5)).Replace(
+            "</c:val>", "</c:val><c:dLbls><c:showVal val=\"0\"/><c:showPercent val=\"0\"/></c:dLbls>", StringComparison.Ordinal);
+        using Rendered rendered = Rendered.Of(await LoadAsync(part));
+
+        AssertOnlyExpectedPlatformFontDiagnostics(rendered);
+    }
+
+    [Fact]
+    public async Task TheTitleOfAnAxis_IsNotTakenForTheTitleOfTheChart()
+    {
+        string part = Part("barChart", [("North", 3)], title: null).Replace(
+            "</c:barChart>",
+            "</c:barChart><c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Tons</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>",
+            StringComparison.Ordinal);
+
+        Assert.Null((await LoadAsync(part)).Charts.Single().Title);
+    }
+
     private static void AssertOnlyExpectedPlatformFontDiagnostics(Rendered rendered) =>
         Assert.All(rendered.Diagnostics, warning =>
         {

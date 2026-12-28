@@ -63,6 +63,7 @@ internal sealed partial class DrawingGeometry
         private int _line = -1;
         private int _colour = -1;
         private int _polygon = -1;
+        private bool _placed;
 
         public void Step(XmlReader xml)
         {
@@ -294,11 +295,24 @@ internal sealed partial class DrawingGeometry
         /// drawing written both ways is understood from the modern half and a document converted
         /// out of the binary format, which has only this half, is understood all the same.
         /// </summary>
+        /// <remarks>
+        /// Only the outermost shape says where the drawing sits and how big it is. The members of a
+        /// group state theirs in the group's own units, and a text box inside a shape states only
+        /// which way its words flow.
+        /// </remarks>
         private void Vml(XmlReader xml)
         {
             if (found._fromDrawingMl || XmlHelp.Attr(xml, "style") is not { Length: > 0 } style)
                 return;
 
+            bool outermost = !_placed && xml.LocalName is not ("shapetype" or "textbox");
+            if (!outermost)
+            {
+                VmlStyle(style, outermost: false);
+                return;
+            }
+
+            _placed = true;
             found.Fill ??= ParseColor(XmlHelp.Attr(xml, "fillcolor"));
             if (ParseColor(XmlHelp.Attr(xml, "strokecolor")) is { } stroke)
             {
@@ -306,10 +320,10 @@ internal sealed partial class DrawingGeometry
                 found._outlineWidth = VmlLength(XmlHelp.Attr(xml, "strokeweight"))?.Emu ?? 0;
             }
 
-            VmlStyle(style);
+            VmlStyle(style, outermost: true);
         }
 
-        private void VmlStyle(string style)
+        private void VmlStyle(string style, bool outermost)
         {
             bool absolute = false;
 
@@ -322,6 +336,9 @@ internal sealed partial class DrawingGeometry
 
                 string name = declaration[..colon].Trim().ToString();
                 string value = declaration[(colon + 1)..].Trim().ToString();
+
+                if (!outermost && name is not ("layout-flow" or "mso-layout-flow-alt"))
+                    continue;
 
                 switch (name)
                 {
@@ -380,7 +397,7 @@ internal sealed partial class DrawingGeometry
 
             if (absolute)
                 found.IsAnchored = true;
-            else
+            else if (outermost)
                 found.IsInline = true;
         }
 
@@ -407,32 +424,33 @@ internal sealed partial class DrawingGeometry
             };
         }
 
-        /// <summary>
-        /// A length as the legacy drawing layer writes it: a number and a unit, where the unit is
-        /// pixels when it is left out.
-        /// </summary>
-        private static Length? VmlLength(string? value)
+    }
+
+    /// <summary>
+    /// A length as the legacy drawing layer writes it: a number and a unit, where the unit is
+    /// pixels when it is left out.
+    /// </summary>
+    internal static Length? VmlLength(string? value)
+    {
+        if (value is not { Length: > 0 })
+            return null;
+
+        ReadOnlySpan<char> text = value.AsSpan().Trim();
+        int digits = text.Length;
+        while (digits > 0 && !char.IsAsciiDigit(text[digits - 1]) && text[digits - 1] != '.')
+            digits--;
+
+        if (!double.TryParse(text[..digits], NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            return null;
+
+        return text[digits..].Trim().ToString() switch
         {
-            if (value is not { Length: > 0 })
-                return null;
-
-            ReadOnlySpan<char> text = value.AsSpan().Trim();
-            int digits = text.Length;
-            while (digits > 0 && !char.IsAsciiDigit(text[digits - 1]) && text[digits - 1] != '.')
-                digits--;
-
-            if (!double.TryParse(text[..digits], NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
-                return null;
-
-            return text[digits..].Trim().ToString() switch
-            {
-                "in" => Length.FromInches(number),
-                "cm" => Length.FromCentimeters(number),
-                "mm" => Length.FromMillimeters(number),
-                "pt" => Length.FromPoints(number),
-                "pc" => Length.FromPoints(number * 12),
-                _ => Length.FromPixels(number),
-            };
-        }
+            "in" => Length.FromInches(number),
+            "cm" => Length.FromCentimeters(number),
+            "mm" => Length.FromMillimeters(number),
+            "pt" => Length.FromPoints(number),
+            "pc" => Length.FromPoints(number * 12),
+            _ => Length.FromPixels(number),
+        };
     }
 }

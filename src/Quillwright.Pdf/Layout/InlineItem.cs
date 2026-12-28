@@ -1,3 +1,4 @@
+using Quillwright.Formats;
 using Quillwright.Model;
 using Quillwright.Styles;
 
@@ -11,6 +12,9 @@ internal enum InlineKind
 
     /// <summary>A jump to the next tab stop.</summary>
     Tab,
+
+    /// <summary>A jump to a place the tab itself names, whatever stops the paragraph declares.</summary>
+    PositionalTab,
 
     /// <summary>The end of a line inside the paragraph.</summary>
     LineBreak,
@@ -74,6 +78,9 @@ internal readonly struct InlineItem
 
     /// <summary>The text box, for a shape piece.</summary>
     public Shape? Shape { get; init; }
+
+    /// <summary>Where a positional tab lands.</summary>
+    public PositionalTabStop Position { get; init; }
 
     /// <summary>The equation, already laid out, for an equation piece.</summary>
     public EquationLayout? Equation { get; init; }

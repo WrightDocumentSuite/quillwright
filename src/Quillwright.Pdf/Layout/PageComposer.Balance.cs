@@ -36,7 +36,8 @@ internal sealed partial class PageComposer
         bool PageHasContent,
         int PageNotes,
         double NoteReserve,
-        int Obstacles);
+        int Obstacles,
+        bool Unplaced);
 
     /// <summary>Remembers the state the band begins in, for the replay that balances it.</summary>
     private void MarkBandStart() => _bandStart = new BandCheckpoint(
@@ -51,25 +52,29 @@ internal sealed partial class PageComposer
         _pageHasContent,
         _pageNotes.Count,
         _noteReserve,
-        _wrapObstacles.Count);
+        _wrapObstacles.Count,
+        _unplaced);
 
     /// <summary>
     /// Balances the band a continuous break is about to close. Only the plain case is balanced —
     /// a section of paragraphs that fitted one band of one page, with no notes pending — and
-    /// everything else keeps the columns it filled, which is never wrong, only uneven.
+    /// everything else keeps the columns it filled, which is never wrong, only uneven. Columns
+    /// that end with a section started in the next one are uneven in Word as well.
     /// </summary>
     private void BalanceBand(List<BlockBox> reel)
     {
-        if (_columns.Count <= 1 || reel.Count == 0 || _pages.Count != _sectionPage)
+        if (_columns.Count <= 1 || reel.Count == 0 || _bandShared)
             return;
 
-        if (_pageNotes.Count > _bandStart.PageNotes)
-            return;
-
-        foreach (BlockBox block in reel)
+        if (_pages.Count != _sectionPage || _pageNotes.Count > _bandStart.PageNotes ||
+            reel.Exists(static block => block is not ParagraphBox))
         {
-            if (block is not ParagraphBox)
-                return;
+            _context.Diagnostics.Add(
+                PdfExportWarningKind.LayoutApproximated,
+                "The columns at the end of a section that runs over several pages, or that holds a table or " +
+                "footnotes, are not brought to one height.",
+                "column-balance");
+            return;
         }
 
         _columnDepth[_column] = Math.Max(_columnDepth[_column], _cursor);
@@ -113,6 +118,7 @@ internal sealed partial class PageComposer
         _hasContent = mark.HasContent;
         _pageHasContent = mark.PageHasContent;
         _noteReserve = mark.NoteReserve;
+        _unplaced = mark.Unplaced;
 
         while (_pageNotes.Count > mark.PageNotes)
             _pageNotes.RemoveAt(_pageNotes.Count - 1);

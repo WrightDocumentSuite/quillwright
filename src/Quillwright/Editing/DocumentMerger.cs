@@ -416,8 +416,12 @@ internal sealed partial class DocumentMerger
             }
         }
 
-        var content = new TextBox();
-        CopyBlocks(shape.Content.Blocks, content.Blocks);
+        var content = new TextBox[shape.TextBoxes.Count];
+        for (int i = 0; i < content.Length; i++)
+        {
+            content[i] = new TextBox();
+            CopyBlocks(shape.TextBoxes[i].Blocks, content[i].Blocks);
+        }
 
         return shape.WithContent(content);
     }

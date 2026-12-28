@@ -72,7 +72,7 @@ internal sealed partial class PageComposer
             _reel = null;
 
             // A continuous break balances the section it ends (ISO/IEC 29500-1 §17.18.5).
-            if (index + 1 < sections.Count && sections[index + 1].Properties.Start == SectionStart.Continuous)
+            if (index + 1 < sections.Count && Continues(sections[index + 1]))
                 BalanceBand(reel);
         }
 
@@ -96,14 +96,8 @@ internal sealed partial class PageComposer
                 PlaceTable(measured);
                 break;
 
-            case RawBlock:
-                _context.Diagnostics.Add(
-                    PdfExportWarningKind.ContentSkipped,
-                    "Block-level content the model keeps verbatim is not drawn.",
-                    "raw-block");
-                break;
-
             default:
+                ReportSkipped();
                 break;
         }
     }
@@ -144,7 +138,7 @@ internal sealed partial class PageComposer
             // Only now is it known where the paragraph starts, which is what wrapping hangs on.
             if (index == 0)
             {
-                box = ShapeFor(clean, y) is { } shape
+                box = ShapeFor(clean, CurrentLeft, CurrentWidth, y, _wrapObstacles) is { } shape
                     ? _layouter.Layout(clean.Source, CurrentWidth, shape, clean)
                     : clean;
             }
@@ -160,6 +154,9 @@ internal sealed partial class PageComposer
             if (index == 0)
                 RecordBookmarks(box.Source, CurrentLeft, y);
 
+            if (!leads)
+                SayCarried(box, index, take);
+
             CommitNotes(box, index, take);
 
             double height = Height(box, index, take, leads);
@@ -171,19 +168,7 @@ internal sealed partial class PageComposer
                 PlaceFloatingShapes(box, CurrentLeft, y);
             }
 
-            // Row by row: the boxes of one row share a vertical position and advance it once.
-            for (int i = index; i < index + take;)
-            {
-                int end = Math.Min(LineRows.End(box.Lines, i), index + take);
-                y += leads ? box.Lines[i].Lead : 0;
-
-                for (int s = i; s < end; s++)
-                    PlaceLine(box, box.Lines[s], CurrentLeft, y);
-
-                y += LineRows.Height(box.Lines, i, end);
-                i = end;
-            }
-
+            y = PlaceRows(box, index, take, CurrentLeft, y, leads);
             index += take;
             MarkFilled();
 
@@ -198,6 +183,49 @@ internal sealed partial class PageComposer
         }
 
         _cursor = y + box.SpacingAfter;
+    }
+
+    /// <summary>
+    /// Says that lines measured beside a float are placed where the float is not. The ones that
+    /// had the whole width to themselves are none the worse for it.
+    /// </summary>
+    private void SayCarried(ParagraphBox box, int index, int count)
+    {
+        double whole = box.ContainerWidth - box.IndentLeft - box.IndentRight;
+        for (int i = index; i < index + count; i++)
+        {
+            if (box.Lines[i].AvailableWidth < whole - 0.5)
+            {
+                _context.Diagnostics.Add(
+                    PdfExportWarningKind.LayoutApproximated,
+                    "The rest of a paragraph that began beside a floating object keeps its narrow lines in the " +
+                    "next column or on the next page.",
+                    "wrap-carried");
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Places some of a paragraph's lines from a given point down and answers where they ended.
+    /// The lines go down row by row: the boxes of one row share a vertical position and advance it once.
+    /// </summary>
+    private double PlaceRows(ParagraphBox box, int index, int count, double left, double top, bool leads)
+    {
+        double y = top;
+        for (int i = index; i < index + count;)
+        {
+            int end = Math.Min(LineRows.End(box.Lines, i), index + count);
+            y += leads ? box.Lines[i].Lead : 0;
+
+            for (int s = i; s < end; s++)
+                PlaceLine(box, box.Lines[s], left, y);
+
+            y += LineRows.Height(box.Lines, i, end);
+            i = end;
+        }
+
+        return y;
     }
 
     /// <summary>
@@ -252,6 +280,15 @@ internal sealed partial class PageComposer
                     "A paragraph split between columns of unequal width keeps the lines it was measured " +
                     "with, so they do not refit the column they continue in.",
                     "column-widths");
+            }
+
+            // Replaying a band against the bottom that would even its columns is only a trial.
+            if (fit == 0 && _balanceBottom is null)
+            {
+                _context.Diagnostics.Add(
+                    PdfExportWarningKind.LayoutApproximated,
+                    "A line is taller than the room there is for it, together with the notes it brings, and runs past the margin.",
+                    "line-height");
             }
 
             return Math.Max(LineRows.End(box.Lines, index) - index, fit);
@@ -340,9 +377,14 @@ internal sealed partial class PageComposer
             X = x,
             Y = y,
             Tag = tag,
-            PaintComments = true,
+            PaintComments = !_decorative,
         });
-        AddLinks(line, x, y, tag);
+
+        // A link annotation has to belong to the structure of a tagged document, and a header or
+        // a footer has no place in it.
+        if (!_decorative || !_context.Options.Tagged)
+            AddLinks(line, x, y, tag);
+
         DrawInlineShapes(line, x, y);
     }
 

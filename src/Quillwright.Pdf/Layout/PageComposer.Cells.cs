@@ -53,8 +53,8 @@ internal sealed partial class PageComposer
                 if (line == 0)
                 {
                     RecordBookmarks(paragraph.Source, contentLeft, y);
-                    PlaceFloats(paragraph, contentLeft, y, wrap: false);
-                    PlaceFloatingShapes(paragraph, contentLeft, y, wrap: false);
+                    PlaceFloats(paragraph, contentLeft, y, Room.Ignored);
+                    PlaceFloatingShapes(paragraph, contentLeft, y, Room.Ignored);
                 }
 
                 // A note referenced from inside a cell belongs to the page the cell is drawn on,
@@ -89,6 +89,7 @@ internal sealed partial class PageComposer
 
             offset += paragraph.SpacingBefore;
             RecordBookmarks(paragraph.Source, left, top);
+            Losses.OfTurned(_context.Diagnostics, paragraph);
 
             for (int index = 0; index < paragraph.Lines.Count; index++)
             {

@@ -155,7 +155,7 @@ internal static partial class DocxSaver
                     ResolvePicture = picture => plan.RelationshipFor(picture, plan.MainPartPath),
                     ResolveHyperlink = link => plan.RelationshipFor(link, plan.MainPartPath),
                     SectionBreakAt = paragraph => paragraph == carrier
-                        ? (section.Properties, BuildSectionContext(section, plan, document.Sections[i + 1].Properties.Start))
+                        ? (section.Properties, BuildSectionContext(section, plan))
                         : null,
                 };
                 BodyWriter.WriteBlocks(writer, section.Blocks, context);
@@ -170,7 +170,7 @@ internal static partial class DocxSaver
             SectionWriter.Write(
                 writer,
                 document.Sections.Last.Properties,
-                BuildSectionContext(document.Sections.Last, plan, SectionStart.NextPage));
+                BuildSectionContext(document.Sections.Last, plan));
             writer.WriteRaw("</w:body></w:document>"u8);
         }
     }
@@ -186,12 +186,9 @@ internal static partial class DocxSaver
         ResolveHyperlink = link => plan.RelationshipFor(link, partPath),
     };
 
-    private static SectionWriteContext BuildSectionContext(
-        Section section,
-        SavePlan plan,
-        SectionStart? followingStart = null)
+    private static SectionWriteContext BuildSectionContext(Section section, SavePlan plan)
     {
-        var context = new SectionWriteContext { FollowingSectionStart = followingStart };
+        var context = new SectionWriteContext();
         foreach ((HeaderFooterKind kind, HeaderFooter content) in section.Headers.Defined)
             context.References.Add((false, kind, plan.RelationshipFor(content)));
         foreach ((HeaderFooterKind kind, HeaderFooter content) in section.Footers.Defined)

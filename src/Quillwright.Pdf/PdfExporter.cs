@@ -59,6 +59,7 @@ public static class PdfExporter
         var tagger = settings.Tagged ? new DocumentTagger(context) : null;
         new PageRenderer(context, fields).Render(pages, composer.Bookmarks, tagger);
         tagger?.Build();
+        context.Glyphs.Report(diagnostics);
 
         ApplyMetadata(context);
         EnforceRefusals(settings, diagnostics, pdf);

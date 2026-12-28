@@ -28,16 +28,22 @@ internal static class ChartPartReader
         var series = new List<ChartSeries>();
         int remaining = CellAddress.Rows;
         var grouping = ChartGrouping.Clustered;
+        var losses = ChartLoss.None;
 
         while (xml.Read())
         {
             if (xml.NodeType != XmlNodeType.Element)
                 continue;
 
-            if (xml.LocalName == "title")
+            losses |= LossOf(xml);
+
+            // The chart's own title comes before the plot; any later one belongs to an axis.
+            if (xml.LocalName == "title" && kind == ChartKind.Unknown)
                 title ??= ReadTitle(xml);
+            else if (xml.LocalName == "title")
+                losses |= ReadTitle(xml) is null ? ChartLoss.None : ChartLoss.Details;
             else if (xml.LocalName == "ser")
-                series.Add(ReadSeries(xml, ref remaining));
+                series.Add(ReadSeries(xml, ref remaining, ref losses));
             else if (kind == ChartKind.Bar && xml.LocalName == "grouping")
                 grouping = xml.GetAttribute("val") switch
                 {
@@ -45,12 +51,36 @@ internal static class ChartPartReader
                     "percentStacked" => ChartGrouping.PercentStacked,
                     _ => ChartGrouping.Clustered,
                 };
-            else if (kind == ChartKind.Unknown && ParseKind(xml.LocalName) is { } found)
-                kind = found;
+            else if (ParseKind(xml.LocalName) is { } found)
+            {
+                if (kind == ChartKind.Unknown)
+                    kind = found;
+                else if (kind != found)
+                    losses |= ChartLoss.Style;
+            }
         }
 
-        return new Chart { Location = partPath, Kind = kind, Title = title, Series = series, Grouping = grouping };
+        return new Chart
+        {
+            Location = partPath,
+            Kind = kind,
+            Title = title,
+            Series = series,
+            Grouping = grouping,
+            Losses = losses,
+        };
     }
+
+    /// <summary>What an element adds to a chart that the model has no place for.</summary>
+    private static ChartLoss LossOf(XmlReader xml) => xml.LocalName switch
+    {
+        "showVal" or "showCatName" or "showSerName" or "showPercent" or "showBubbleSize"
+            when xml.GetAttribute("val") is not ("0" or "false") => ChartLoss.Details,
+        "trendline" or "errBars" or "dTable" => ChartLoss.Details,
+        "barDir" when xml.GetAttribute("val") == "bar" => ChartLoss.Style,
+        "bar3DChart" or "line3DChart" or "pie3DChart" or "area3DChart" or "ofPieChart" => ChartLoss.Style,
+        _ => ChartLoss.None,
+    };
 
     /// <summary>The words of a title, wherever in its rich text they sit.</summary>
     private static string? ReadTitle(XmlReader xml)
@@ -77,7 +107,7 @@ internal static class ChartPartReader
     /// One series: its name, its categories and its values, each of which is a cache of
     /// points under a reference to where they came from.
     /// </summary>
-    private static ChartSeries ReadSeries(XmlReader xml, ref int remaining)
+    private static ChartSeries ReadSeries(XmlReader xml, ref int remaining, ref ChartLoss losses)
     {
         string? name = null;
         var categories = new List<string>();
@@ -104,6 +134,9 @@ internal static class ChartPartReader
 
             if (subtree.NodeType != XmlNodeType.Element)
                 continue;
+
+            // How a series looks is stated on the series itself or on single points of it.
+            losses |= subtree.LocalName == "spPr" ? ChartLoss.Style : LossOf(subtree);
 
             if (depth < 0 && subtree.LocalName is "tx" or "cat" or "val" or "xVal" or "yVal" or "bubbleSize")
             {

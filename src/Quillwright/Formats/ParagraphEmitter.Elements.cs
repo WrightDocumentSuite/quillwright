@@ -93,7 +93,7 @@ internal partial struct ParagraphEmitter
         {
             _writer.WriteRawXml(shape.Fragments[i]);
             if (i < shape.Fragments.Count - 1)
-                BodyWriter.WriteBlocks(_writer, shape.Content.Blocks, _context);
+                BodyWriter.WriteBlocks(_writer, shape.ContentAfter(i).Blocks, _context);
         }
     }
 

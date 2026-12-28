@@ -18,62 +18,157 @@ internal sealed partial class BodyReader
     /// <param name="markup">The whole element: a drawing, a VML picture, or a compatibility block.</param>
     /// <param name="scope">The namespace declarations in force where the markup was captured.</param>
     /// <remarks>
+    /// <para>
     /// The markup around the content is cut out of the original bytes and written back
     /// untouched, so everything about the shape survives whether or not it is understood. What
     /// is understood — how big it is, where it sits, what it is painted in — is read off the
-    /// same bytes and offered as properties, which is what lets a renderer draw it. Word writes
-    /// the same words twice, once in the modern branch and once in the fallback an older reader
-    /// uses, and when the two copies arrive identical the model replaces both with one — editing
-    /// the text then cannot leave the fallback saying something else.
+    /// same bytes and offered as properties, which is what lets a renderer draw it.
+    /// </para>
+    /// <para>
+    /// Word writes the same words twice, once in the modern branch and once in the fallback an
+    /// older reader uses, and when the two copies arrive identical the model replaces both with
+    /// one — editing the text then cannot leave the fallback saying something else. The members of
+    /// a group are not copies of each other, however alike their words: each is a text box of its
+    /// own, matched with its counterpart in the other branch by its place in the group.
+    /// </para>
     /// </remarks>
     private InlineObject ReadShape(string markup, IDictionary<string, string> scope)
     {
         List<Range> slots = FindTextBoxes(markup);
+        if (slots.Count == 0 && ReadChartFrame(markup) is { } chart)
+            return chart;
+
+        DrawingGeometry geometry = DrawingGeometry.Read(markup);
+        (IReadOnlyList<ShapePart> parts, bool isGroup) = ShapePartReader.Read(markup, geometry, _context.ImageFor);
         if (slots.Count == 0)
         {
-            if (ReadChartFrame(markup) is { } chart)
-                return chart;
-
-            DrawingGeometry primitive = DrawingGeometry.Read(markup);
-            if (!primitive.IsLine)
+            if (!geometry.IsLine || isGroup)
                 return new RawInline(markup);
 
             return new Shape([markup], new TextBox())
             {
-                Width = Primitives.Length.FromEmu(primitive.Width),
-                Height = Primitives.Length.FromEmu(primitive.Height),
-                IsInline = primitive.IsInline || !primitive.IsAnchored,
-                Anchor = primitive.Anchor,
-                Outline = primitive.Outline,
+                Width = Primitives.Length.FromEmu(geometry.Width),
+                Height = Primitives.Length.FromEmu(geometry.Height),
+                IsInline = geometry.IsInline || !geometry.IsAnchored,
+                Anchor = geometry.Anchor,
+                Outline = geometry.Outline,
                 IsLine = true,
+                Parts = parts,
             };
         }
 
-        // Two copies that already differ are two different things, and rewriting both from one
-        // model would lose whichever was not read.
-        string first = markup[slots[0]];
-        if (slots.Count > 1 && slots.Any(slot => !markup[slot].Equals(first, StringComparison.Ordinal)))
-            slots.RemoveRange(1, slots.Count - 1);
+        // The branch that is read may only point at its words, or a wrapper nobody here knows may
+        // hide its shapes. The first words of the markup are still the words of the drawing.
+        if (!parts.Any(static part => part.Box >= 0))
+        {
+            var words = new ShapePart
+            {
+                Box = 0,
+                Width = Primitives.Length.FromEmu(geometry.Width),
+                Height = Primitives.Length.FromEmu(geometry.Height),
+                Direction = geometry.TextFlow,
+                InsetLeft = geometry.TextInsetLeft,
+                InsetTop = geometry.TextInsetTop,
+                InsetRight = geometry.TextInsetRight,
+                InsetBottom = geometry.TextInsetBottom,
+            };
 
-        var content = new TextBox();
-        if (!ReadTextBoxBlocks(first, scope, content) || content.Blocks.Count == 0)
+            parts = parts switch
+            {
+                [] => [words with { Fill = geometry.Fill, Outline = geometry.Outline }],
+                [ShapePart only] when !isGroup => [only with { Box = 0 }],
+                _ => [.. parts, words],
+            };
+        }
+
+        int[] owners = Owners(markup, slots, [.. parts.Where(static part => part.Box >= 0).Select(static part => part.Box)]);
+        List<TextBox> boxes = ReadTextBoxes(markup, slots, scope, owners);
+        if (boxes.Count == 0)
             return new RawInline(markup);
 
-        DrawingGeometry geometry = DrawingGeometry.Read(markup);
-        return new Shape(Cut(markup, slots), content)
+        ShapePart[] placed = [.. parts.Select(part => part.Box < 0 ? part : part with { Box = owners[part.Box] })];
+        ShapePart whole = isGroup ? new ShapePart() : placed[0];
+        List<Range> cuts = [.. slots.Where((_, slot) => owners[slot] >= 0)];
+
+        return new Shape(Cut(markup, cuts), boxes, [.. owners.Where(static owner => owner >= 0)])
         {
             Width = Primitives.Length.FromEmu(geometry.Width),
             Height = Primitives.Length.FromEmu(geometry.Height),
             IsInline = geometry.IsInline || !geometry.IsAnchored,
             Anchor = geometry.Anchor,
-            Fill = geometry.Fill,
-            Outline = geometry.Outline,
-            Direction = geometry.TextFlow,
-            InsetLeft = geometry.TextInsetLeft,
-            InsetRight = geometry.TextInsetRight,
-            InsetTop = geometry.TextInsetTop,
-            InsetBottom = geometry.TextInsetBottom,
+            Fill = whole.Fill,
+            Outline = whole.Outline,
+            Direction = whole.Direction,
+            InsetLeft = whole.InsetLeft,
+            InsetRight = whole.InsetRight,
+            InsetTop = whole.InsetTop,
+            InsetBottom = whole.InsetBottom,
+            Parts = placed,
         };
+    }
+
+    /// <summary>
+    /// Says for every place that holds words which text box they belong to, and below nought for a
+    /// place whose words stay as they are.
+    /// </summary>
+    /// <param name="markup">The whole element.</param>
+    /// <param name="slots">The places, in the order of the markup.</param>
+    /// <param name="read">The places of the branch that is read, one for each text box.</param>
+    /// <remarks>
+    /// Two copies that already differ are two different things, and rewriting both from one model
+    /// would lose whichever was not read. So a place of another branch joins a text box only when it
+    /// holds the very same markup, and only when that branch has as many places as this one: then
+    /// its place in the group says which text box it is a copy of.
+    /// </remarks>
+    private static int[] Owners(string markup, List<Range> slots, int[] read)
+    {
+        int[] owners = new int[slots.Count];
+        Array.Fill(owners, -1);
+        for (int i = 0; i < read.Length; i++)
+            owners[read[i]] = i;
+
+        int[] others = [.. Enumerable.Range(0, slots.Count).Where(slot => owners[slot] < 0)];
+        if (others.Length % read.Length != 0)
+            return owners;
+
+        for (int i = 0; i < others.Length; i++)
+        {
+            int box = i % read.Length;
+            if (markup.AsSpan()[slots[others[i]]].SequenceEqual(markup.AsSpan()[slots[read[box]]]))
+                owners[others[i]] = box;
+        }
+
+        return owners;
+    }
+
+    /// <summary>
+    /// Reads the text boxes a drawing holds. One that cannot be read, or is empty, stays part of
+    /// the markup round the others, and the numbers in <paramref name="owners"/> close up behind it.
+    /// </summary>
+    private List<TextBox> ReadTextBoxes(string markup, List<Range> slots, IDictionary<string, string> scope, int[] owners)
+    {
+        List<TextBox> boxes = [];
+        for (int box = 0; box <= owners.Max(); box++)
+        {
+            int slot = Array.IndexOf(owners, box);
+            var content = new TextBox();
+            bool readable = ReadFragmentBlocks(markup[slots[slot]], scope, content) && content.Blocks.Count > 0;
+
+            for (int i = 0; i < owners.Length; i++)
+            {
+                if (owners[i] == box)
+                    owners[i] = readable ? boxes.Count : -1;
+                else if (owners[i] > box && !readable)
+                    owners[i]--;
+            }
+
+            if (readable)
+                boxes.Add(content);
+            else
+                box--;
+        }
+
+        return boxes;
     }
 
     /// <summary>
@@ -148,13 +243,6 @@ internal sealed partial class BodyReader
             ? block
             : new RawBlock(markup);
     }
-
-    /// <summary>
-    /// Reads the blocks of one text box, under a root that re-declares the namespaces the
-    /// markup was written against so that a prefix used inside it still resolves.
-    /// </summary>
-    private bool ReadTextBoxBlocks(string inner, IDictionary<string, string> scope, TextBox content) =>
-        ReadFragmentBlocks(inner, scope, content);
 
     /// <summary>
     /// Reads block-level markup captured out of a larger part, under a root that re-declares

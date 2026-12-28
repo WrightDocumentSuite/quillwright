@@ -24,6 +24,7 @@ public sealed class DocumentTheme
 {
     private readonly Dictionary<ThemeColorSlot, uint> _scheme = [];
     private readonly Dictionary<ThemeColorSlot, ThemeColorSlot> _mapping = [];
+    private readonly Dictionary<string, string> _fonts = [];
 
     /// <summary>The name the theme gives itself.</summary>
     public string? Name { get; internal set; }
@@ -54,6 +55,26 @@ public sealed class DocumentTheme
         ThemeColorSlot mapped = _mapping.TryGetValue(slot, out ThemeColorSlot target) ? target : slot;
         return _scheme.TryGetValue(mapped, out uint value) ? value : null;
     }
+
+    /// <summary>Whether the theme names any font.</summary>
+    internal bool HasFonts => _fonts.Count > 0;
+
+    /// <summary>
+    /// The family a theme font slot names, or <see langword="null"/> when the theme leaves it to
+    /// the language of the text.
+    /// </summary>
+    /// <param name="slot">The slot as a run names it, for example <c>minorHAnsi</c>.</param>
+    internal string? Font(string slot)
+    {
+        string family = slot.StartsWith("major", StringComparison.Ordinal) ? "major" : "minor";
+        string writing = slot.EndsWith("EastAsia", StringComparison.Ordinal) ? "ea"
+            : slot.EndsWith("Bidi", StringComparison.Ordinal) ? "cs"
+            : "latin";
+
+        return _fonts.GetValueOrDefault(family + writing);
+    }
+
+    internal void DefineFont(string slot, string typeface) => _fonts[slot] = typeface;
 
     internal void Define(ThemeColorSlot slot, uint value) => _scheme[slot] = value;
 

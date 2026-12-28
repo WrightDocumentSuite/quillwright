@@ -43,11 +43,13 @@ internal sealed partial class PageComposer
     /// <summary>Numbers a reference and, for an endnote, remembers it for the end of the document.</summary>
     private NoteMark? NumberNote(NoteReference reference)
     {
-        NoteMark? mark = _rehearsing
+        // A header is laid out as often as it is drawn, so a note in one may be read but not counted.
+        bool counting = !_rehearsing && _frame is null;
+        NoteMark? mark = !counting
             ? _noteCounter.Peek(reference, _section)
             : _noteCounter.Next(reference, _section);
 
-        if (!_rehearsing && mark is { IsEndnote: true } endnote)
+        if (counting && mark is { IsEndnote: true } endnote)
             _endnotes.Add(endnote);
 
         return mark;
@@ -145,11 +147,7 @@ internal sealed partial class PageComposer
             _noteBodies[body] = content;
         }
 
-        double height = 0;
-        foreach (BlockBox block in content)
-            height += block.TotalHeight;
-
-        return new PlacedNote(note, content, height);
+        return new PlacedNote(note, content, HeightOf(content));
     }
 
     /// <summary>Draws the notes of the page that is being closed, and empties the tray.</summary>

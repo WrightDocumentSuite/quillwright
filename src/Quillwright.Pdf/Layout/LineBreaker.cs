@@ -74,6 +74,10 @@ internal sealed partial class LineBreaker
                 AddTab(item);
                 break;
 
+            case InlineKind.PositionalTab:
+                AddPositionalTab(item);
+                break;
+
             case InlineKind.LineBreak:
                 _line.EmptyStyle ??= item.Style;
                 BreakStrip();
@@ -152,7 +156,7 @@ internal sealed partial class LineBreaker
     /// <summary>Starts a fresh row, fitted to whatever floats over the place it will sit.</summary>
     private void StartLine()
     {
-        double indent = _metrics.IndentOf(_lines.Count);
+        double indent = _metrics.LeftOf(_lines.Count);
         double width = _metrics.WidthOf(_lines.Count);
 
         _line = new LineBox
@@ -170,7 +174,7 @@ internal sealed partial class LineBreaker
         if (_shape is { } shape)
         {
             BandFit band = shape.Fit(_y, Math.Max(1, _probe), indent, indent + width);
-            _segments = band.Segments;
+            _segments = _metrics.RightToLeft ? [.. band.Segments.Reverse()] : band.Segments;
             _stripLead = band.Lead;
             _line.Lead = band.Lead;
             _line.IndentLeft = _segments[0].Left;
@@ -179,6 +183,11 @@ internal sealed partial class LineBreaker
 
         _x = 0;
     }
+
+    /// <summary>How far the line starts from the edge the paragraph reads from, which is what stops count from.</summary>
+    private double LineStart => _metrics.RightToLeft
+        ? _metrics.ContainerWidth - _line.IndentLeft - _line.AvailableWidth
+        : _line.IndentLeft;
 
     /// <summary>Continues the same row on the far side of whatever splits it.</summary>
     private void StartSegment(int next)
@@ -259,11 +268,25 @@ internal sealed partial class LineBreaker
     /// </summary>
     private readonly record struct PendingTab(int Index, double TabStart, double Target, TabAlignment Alignment);
 
-    // At a right tab the cursor is temporarily at the right edge. The text will grow
-    // to the left until it reaches the preceding text, including a computed PAGEREF.
-    private bool Overflows(double width) =>
-        (_pending is { Alignment: TabAlignment.Right } stop ? stop.TabStart + (_x - stop.Target) : _x)
-            + width > _line.AvailableWidth;
+    /// <summary>Whether a piece of this width would run past the end of the line.</summary>
+    /// <remarks>
+    /// The text after a right or centred tab has not been put in its place yet: the pen stands at
+    /// the stop, and the text will move back from it until it reaches what precedes the tab. So the
+    /// question is where the text will end once it has moved, not where the pen is now. That holds
+    /// for a picture after the tab as much as for words, and for a computed <c>PAGEREF</c>.
+    /// </remarks>
+    private bool Overflows(double width)
+    {
+        double end = _x + width;
+        if (_pending is { Alignment: TabAlignment.Right or TabAlignment.Center } stop)
+        {
+            double content = end - stop.Target;
+            double beyond = stop.Alignment == TabAlignment.Center ? content / 2 : 0;
+            end = Math.Max(stop.TabStart + content, stop.Target + beyond);
+        }
+
+        return end > _line.AvailableWidth;
+    }
 
     /// <summary>Corrects the jump of a tab now that the text after it has been measured.</summary>
     private void ResolveTab()

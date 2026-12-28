@@ -64,6 +64,16 @@ public sealed class DocumentSettings
         set => SetToggle("evenAndOddHeaders", value);
     }
 
+    /// <summary>
+    /// Whether facing pages mirror each other (<c>w:mirrorMargins</c>). The left and right margins of
+    /// every section then mean the inner and the outer one, and trade places on even pages.
+    /// </summary>
+    public bool MirrorMargins
+    {
+        get => GetToggle("mirrorMargins");
+        set => SetToggle("mirrorMargins", value);
+    }
+
     /// <summary>Whether edits are recorded as tracked changes (<c>w:trackChanges</c>).</summary>
     public bool TrackRevisions
     {

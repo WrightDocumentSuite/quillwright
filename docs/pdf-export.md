@@ -49,6 +49,12 @@ No document is returned and a file named in `SaveAsPdf` is left as it was. A met
 such as Carlito for Calibri still counts as a substitution, because a different font was drawn; a
 policy that accepts those can test `Subject`.
 
+A refusal is only worth as much as the diagnostics behind it, so nothing the renderer reads and
+does not draw is passed over: [every compromise has a subject](#what-the-diagnostics-say). Ink that
+is missing from the page is `ContentSkipped`; ink that is there but elsewhere, or of another shape,
+is `LayoutApproximated`. That is why `Omissions` stops a document with a page border and lets one
+with a drop cap through.
+
 ## Composing rather than saving
 
 `SaveAsPdf` is the short way round. When the result has to be signed, encrypted or made
@@ -77,6 +83,17 @@ family the document asked for is recorded as a `FontSubstituted` warning:
 4. `PdfExportOptions.FallbackFontFamily`,
 5. one of the fourteen fonts every reader carries, chosen by what the family name suggests.
 
+Which family that is follows Word. A font is named outright or through a slot of the theme, and the
+two are one property: the nearest layer that states either wins, and within one layer the theme
+does. A slot is looked up in the document's own theme part; without one, or with the slot left
+open, it means what the stock Office theme puts there — Calibri and Calibri Light, Arial and Times
+New Roman for complex scripts. Aptos, which newer versions of Word start from and few servers have,
+is drawn in Calibri or Carlito.
+
+A character its font has no glyph for prints as an empty box. Word looks for another font at that
+point and this renderer does not, so each font reports what it was missing, naming the code points:
+Chinese set in a Latin font is the usual case, and naming a font that covers it is the cure.
+
 On a server with no fonts installed, register the faces you ship:
 
 ```csharp
@@ -100,7 +117,8 @@ when Quillwright is consumed with an older pinned Inkwright package.
 **Text.** Line breaking at spaces, hyphens and slashes, with a word too long for any line split
 by character. Left, centre, right and justified alignment; left, right, first-line and hanging
 indents; the four line-spacing rules; space before and after, including the contextual spacing
-that keeps list items from drifting apart.
+that keeps list items from drifting apart. A non-breaking hyphen and the characters of a symbol
+font are drawn as what they stand for.
 
 **Hyphenation.** A soft hyphen (`w:softHyphen`) is invisible except at the break it marks,
 where it draws as a hyphen — including the width reservation, so the hyphen that may be needed
@@ -122,7 +140,7 @@ document.SaveAsPdf("report.pdf", options);
 capitals, both honoured. A language no set covers wraps whole and is named once in the
 diagnostics. The hyphenation zone and `w:consecutiveHyphenLimit` are not honoured: the zone
 trades raggedness against hyphens in ways that differ by justification, and neither changes
-what a break means, only how often one is taken.
+what a break means, only how often one is taken. A document that sets either is told so.
 
 **Characters.** Bold and italic through the font, plus colour, underline in every style the
 format defines, single and double strikethrough, highlighting, character shading, superscript
@@ -130,8 +148,15 @@ and subscript, capitals and small capitals, character spacing and horizontal sca
 text is left out unless `IncludeHiddenText` says otherwise, and text deleted under revision
 tracking is never printed.
 
+A shading pattern paints the mixture of its two colours. For the percentages (`pct25`) that is
+exactly what Word prints. Stripes and grids keep the average tone they have in Word and lose their
+lines, which is said.
+
 **Tabs.** Left, centre, right, decimal and bar stops, the implicit stop a hanging indent
-creates, the default grid from `w:defaultTabStop`, and dot, hyphen and rule leaders.
+creates, the default grid from `w:defaultTabStop`, and dot, hyphen and rule leaders. A positional
+tab (`w:ptab`), which is how Word's own header gallery sets a title in the middle and a page number
+at the edge, goes to the start, the middle or the end of the text area or of the indents, whatever
+stops the paragraph has. When the text is already past that point it goes there on the next line.
 
 **Lists.** Counters per list instance and level, with start overrides, restart rules and the
 `%1` templates that print the levels above. Bullets are drawn in the font the level names — and
@@ -146,19 +171,36 @@ first/last-row, first/last-column and banded regions are resolved into the table
 formats used by layout, not only into the text inside the cells.
 
 **Sections.** Page size, orientation, margins and gutter per section; next-page, even-page,
-odd-page and continuous starts; page numbering that restarts and counts in the scheme the
-section chose. Headers and footers for the first page, for even pages and for the rest, with
-"link to previous" followed back through the sections. A header taller than the top margin
-pushes the body down rather than being drawn over it.
+odd-page, next-column and continuous starts; page numbering that restarts and counts in the scheme
+the section chose. With `w:mirrorMargins` the side margins trade places on even pages.
 
-In WordprocessingML, an intermediate `sectPr` belongs to the section it closes while its `w:type`
-states how the following section starts. The loader shifts that start forward and the saver writes
-it back on the preceding `sectPr` without discarding an empty paragraph that may be meaningful to
-the document. The model marks such a carrier, and PDF pagination does not charge its empty paragraph
-mark as an extra body line. Saved `w:lastRenderedPageBreak` hints are honoured by default,
+A continuous section shares its first page with the section before it, and the page stays the way it
+was opened: its header, its number, its top and its foot. The newcomer brings only its columns and
+its side margins, and everything else from the next page on; numbers that start again count the
+shared page as the first. Printed on other paper, it starts on a page of its own whatever it asks
+for. Where an odd or an even page has to be reached, the page left empty has no header and
+`SECTIONPAGES` does not count it — and none is left when the numbers start again there, because
+Word takes the next number of the right kind instead.
+
+The `w:type` of a `sectPr` is about the section that `sectPr` closes, like everything else in it: it
+says how that section starts, not the one after. An empty paragraph that is there only to carry a
+`sectPr` stays in the model, marked as such, and PDF pagination does not charge its mark as an
+extra body line. Saved `w:lastRenderedPageBreak` hints are honoured by default,
 including hints inside table cells where the whole row moves. Set
 `PdfExportOptions.HonorLastRenderedPageBreaks = false` after substantial editing when reflow is
 preferred over matching the pagination of the last Word render.
+
+**Headers and footers.** They are laid out by the same steps as the body, so whatever a paragraph
+can carry there it can carry here: tables, lists, pictures, text boxes, fields, links. There is one
+for the first page, one for even pages and one for the rest, and each of the three is linked to the
+section before by itself. A page that asks for a first or an even header nobody defined has none; it
+does not fall back on the ordinary one. A header taller than the top margin pushes the body down on
+the pages that show it, and an object floating in it is wrapped by the text of the header and of the
+body alike. The whole layer lies under the body, and its lists start again on every page.
+
+Between two paragraphs of a header, a note or a text box the larger of the two spacings counts, not
+the sum. Contextual spacing drops the share of the paragraph that asks for it, and the space after
+the upper one still comes off the space before the lower.
 
 **Columns.** Text fills the first column to the bottom, then the next, then the next page.
 Equal columns split by count and gap; explicit ones sit at the widths the section states. A
@@ -201,8 +243,10 @@ and scatters (with point markers) against a value axis ruled and labelled at rou
 spider-web polygons with radial axes, and pies and doughnuts as
 wedges, in the accent colours Office uses, with the title over the plot and a legend under it.
 Every other kind keeps its space and says in the diagnostics that it was not drawn — a surface
-plot drawn as a bar chart would be worse than nothing. Nothing about the chart part's own
-styling is read. Column charts distinguish clustered, stacked and percentage-stacked groups.
+plot drawn as a bar chart would be worse than nothing. The chart part's own styling is not drawn,
+and a chart that brings some says so: colours, depth, bars that lie down and several kinds in one
+plot as `chart-style`; data labels, axis titles, trend lines, error bars and a data table as
+`chart-details`. Column charts distinguish clustered, stacked and percentage-stacked groups.
 Missing values keep their category positions. Bubble charts use the cached size of each point.
 Extended charts (ChartEx) require a supported fallback image. A successful workbook update
 does not create a new fallback image.
@@ -212,7 +256,10 @@ Heading-based tables of contents are built before measuring the body. The tempor
 and bookmarks are discarded after export. Set `PdfExportOptions.UpdateTableOfContents` to
 `false` to keep the saved entries while updating their page numbers. To save the entries to
 DOCX, use [UpdateTableOfContents](fields.md#a-table-of-contents-with-page-numbers).
-Other fields print their saved result. Instructions never print. A missing `PAGEREF` target
+Other fields print their saved result. Instructions never print, those of a field nested in another
+field's instruction included. A `PAGE`, `NUMPAGES` or `SECTIONPAGES` nobody has computed yet is
+computed; any other field without a result leaves nothing on the page and is reported by name, such
+as `field-ref`. A missing `PAGEREF` target
 prints Word's error and produces a diagnostic. The `\p` form ("above", "below") keeps its cache.
 `PdfExportOptions.UpdatePageFields` turns all of this off, printing every cache as Word left
 it. A blind first estimate of a `PAGEREF` triggers the same single recomposition an unstable
@@ -222,7 +269,9 @@ it. A blind first estimate of a `PAGEREF` triggers the same single recomposition
 lines uses one annotation per page with a quadrilateral for each visual segment, rather than
 duplicating the link in the review/accessibility structure. A link to a bookmark becomes a
 destination pointing at the place the bookmark landed, resolved after pagination; one whose
-bookmark is nowhere is left inert rather than pointed at the wrong page.
+bookmark is nowhere is left inert rather than pointed at the wrong page. Links in headers and
+footers work on every page, except in a tagged document: there an annotation has to belong to the
+structure, and a header has no place in it.
 
 **Pictures.** JPEG and PNG are embedded without being re-encoded. A bitmap, a GIF or a TIFF is
 decoded and written back out deflated, which loses nothing but is no longer the bytes the
@@ -265,6 +314,8 @@ keeping their own direction inside them. Arabic is joined into its letterforms �
 medial, final, and the lam-alef ligature — using the Unicode presentation forms, so any font
 that carries Arabic carries them. A right-to-left run takes the complex-script font, weight and
 size the format names for it, and a `bidiVisual` table draws its first column at its right edge.
+The whole line is mirrored, not only its words: tab stops count from the right edge, and the left
+and the right indent change sides.
 
 **Text boxes.** A shape with words in it is drawn from the geometry the model reads off its
 markup: the fill, the frame, and the content — paragraphs and tables alike — laid out against
@@ -272,9 +323,13 @@ the box's own width, behind the `wps:bodyPr` insets (or Word's usual defaults wh
 omitted). Generated zero-inset fixed-layout boxes therefore use their whole frame instead of
 being measured against an invented margin. An inline box stands on the baseline and takes
 room on its line; a floating one is placed by its anchor and the text wraps round it like round
-a picture. Boxes nest. A box is a small page that never turns: content taller than it is cut off
+a picture. Boxes nest. The words stand at the top, in the middle or at the foot of the box, as
+`bodyPr@anchor` says. A box is a small page that never turns: content taller than it is cut off
 at its bottom edge, and the cut is said in the diagnostics — as is a shape whose markup states
 no size, which cannot be drawn at all.
+
+A group is drawn member by member, each where the group's own coordinates put it: boxes with words,
+rectangles, lines and pictures, and groups inside groups. A gradient is painted in its first colour.
 
 WordprocessingShape straight connectors, including the modern branch of a legacy VML fallback,
 are read as line primitives rather than opaque raw markup. Generated fixed-layout text boxes and
@@ -342,6 +397,39 @@ the author's to get right. Claim it explicitly when you have checked:
 PdfUaProfile.Declare(pdf, PdfUaConformance.Ua1, title);
 ```
 
+## What the diagnostics say
+
+Every warning carries a `Subject` that does not change with the wording of its message, so a
+policy or a log filter can rely on it. Each subject is reported once per document.
+
+| Kind | Subject | What it is about |
+| --- | --- | --- |
+| `FontSubstituted` | the family | Another face was drawn |
+| `ImageSkipped`, `ImageTranscoded` | the part or the type | See [the formats](#what-is-laid-out) |
+| `ContentSkipped` | `page-borders`, `line-numbers`, `chapter-numbers` | Page setup that prints |
+| | `text-borders`, `emphasis-marks` | Decoration of a run |
+| | the font | Characters that font has no glyph for |
+| | `field-<name>`, `toc` | A field nobody has computed |
+| | `shapes`, `shape-fill`, `shape-outline`, `arrowheads`, `group-objects` | Parts of a drawing, or one without a size |
+| | the kind of the chart, or `chart`; `chart-details` | A chart that cannot be drawn; labels and lines left off one that can |
+| | `vertical-table`, `vertical-objects`, `vertical-decoration` | Text turned on its side: tables, floats and boxes in it, its shading and borders |
+| | `nesting`, `cell-block`, `raw`, `raw-block`, `inline-content` | Content the renderer does not know, or tables nested too deep |
+| | `comments`, `comment-anchors`, `comment-references`, `comment-resolved-state` | See [interactive comments](#interactive-comments) |
+| `LayoutApproximated` | `section-alignment`, `gutter`, `column-order`, `document-grid`, `vertical-section` | Page setup that moves the text |
+| | `column-balance`, `column-widths` | Columns left uneven, or lines that do not fit the next column |
+| | `drop-cap`, `frames`, `mirror-indents`, `text-alignment` | Placing of a paragraph |
+| | `fit-text`, `east-asian-layout`, `text-effects`, `wavy-underline`, `shading-pattern` | Look of a run |
+| | the language, `hyphenation-limits` | Words that wrapped whole, limits not kept |
+| | `floating-tables`, `deleted-rows`, `legacy-merge`, `cell-spacing`, `vertical-flow` | Tables |
+| | `drawing-rotation`, `drawing-flip`, `picture-crop`, `shape-geometry`, `drawing-effects` | Drawings |
+| | `chart-style`, `chart` | A chart drawn in a plainer way, or where it is anchored rather than where it floats |
+| | `wrap-tight`, `wrap-through`, `wrap-inside`, `wrap-carried` | Text round a float |
+| | `row-height`, `line-height`, `shape-overflow`, `vertical-overflow` | Content larger than its room |
+| | `note-restart`, `endnote-position` | Notes |
+
+`document-grid` is common in documents that come from an East Asian edition of Word: their lines are
+snapped to a grid there and spaced by the font here.
+
 ## What is not laid out
 
 The renderer expands content controls and selected compatibility branches in ordinary
@@ -350,8 +438,8 @@ raise `ContentSkipped`. The update prompt created by `AppendTableOfContents()` a
 counts as an omission until the field has entries. With `RefuseWhen = PdfExportRefusal.Omissions`
 these cases stop export before a file is written.
 
-These are refusals rather than omissions: each one is reported in the diagnostics rather than
-being approximated into something that looks right and is not.
+Everything here is reported under one of the subjects above rather than being approximated into
+something that looks right and is not. The two exceptions say so where they stand.
 
 - **Wrapping through an outline's hollows.** Through wrapping keeps text out of the polygon's
   full extent at each height, as tight wrapping does, rather than letting it into concavities.
@@ -362,17 +450,26 @@ being approximated into something that looks right and is not.
 - **A wrapped paragraph carried to another page.** The lines keep the widths they were measured
   with beside floats that stayed behind, which errs towards narrower, never wider.
 - **Balancing a section that spilled past one page**, or one carrying footnotes or a table: it
-  keeps the columns it filled.
+  keeps the columns it filled. One that shares its columns with a section started in the next column
+  is not balanced either, but that is what Word does with it.
 - **Notes numbered afresh on every page**, which is circular in a way the rest is not: the number
   is measured before the page it lands on is known. Such notes are numbered straight through.
 - **Endnotes collected per section.** They are collected at the end of the document instead.
 - **Splitting a single note across pages.** A note moves whole; one taller than a page of its own
   runs past the margin.
 - **A note first referenced inside a table row** reserves its room for the whole row rather than
-  for the part of the row that fits, so a split row leaves a little more space than it needed.
+  for the part of the row that fits, so a split row leaves a little more space than it needed. This
+  is not reported, since nothing on the page is missing or out of place.
 - **Content taller than its text box.** The box does not grow; the content is cut off at its
   bottom edge, the way Word cuts it when the box is not allowed to grow.
-- **Shapes whose markup states no size.**
+- **Shapes whose markup states no size**, and shapes of any outline but a rectangle or a line: an
+  ellipse with words in it is drawn as the rectangle round it. A shape without words that stands
+  outside a group is not drawn at all.
+- **The turning, mirroring and cropping of pictures and shapes**, and their shadows and glows.
+- **Borders round the page, round a run of text, and line numbers in the margin.**
+- **Paragraphs in frames and drop caps**, which stay in the text, and tables that float, which stay
+  where they are anchored.
+- **The document grid** of East Asian documents.
 - **A chart of a kind that cannot be drawn from cached values** — surface and
   stock — and every chart's own styling: its fills, its gradients, its data labels.
 - **A floating chart**, which is drawn where it is anchored rather than where it floats.
@@ -384,7 +481,7 @@ being approximated into something that looks right and is not.
 - **The stylistic shaping a font's own substitution table carries.** Arabic joins through the
   Unicode presentation forms — the classical shapes — rather than through `GSUB`, so a font's
   stylistic alternates stay unused, and a font without the presentation forms shows the
-  unjoined letters.
+  unjoined letters. Neither is reported: the letters are all there.
 - **Rotated East Asian flows** (`tbRlV`, `tbLrV`, `lrTbV`) and whole vertical sections are laid
   out the ordinary way; tables inside turned cells are not drawn.
 
@@ -422,7 +519,11 @@ ParagraphLayouter lines → heights, indents, alignment, the spacing around the 
 TableLayouter     a table → column widths, cell content, row heights
 PageComposer      measured blocks → columns and pages, honouring breaks, keeps and widow control
 PageRenderer      pages → content streams, annotations and the structure tree
+Losses            what a document asks for and the steps above do not do, in one place
 ```
+
+A property the renderer learns to honour leaves `Losses` in the same change; one that is read and
+then ignored has to enter it, or `RefuseWhen` starts to lie.
 
 Everything above the composer works in points with the origin at the top-left corner, the way
 Word thinks. The flip to PDF's bottom-left origin happens in one place, `PageGeometry.ToPdfY`.

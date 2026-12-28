@@ -66,13 +66,13 @@ await doc.SaveAsync("agreement.docx");
   real font metrics: wrapping and justification, hyphenation from caller-supplied Liang
   patterns with soft hyphens shown only at the break, tabs and their leaders, list counters,
   tables with merged cells and repeating headers, sections with their own page setup and
-  balanced columns, footnotes at the foot of the right page, headers and footers with working
-  page numbers — `PAGEREF` included, so a table of contents shows where headings actually
-  landed — text flowing round floating pictures and text boxes — down both sides, and along a
-  wrapping polygon — vertical table cells, Hebrew and shaped Arabic laid right-to-left.
-  Optionally tagged, in which case the structure tree passes
+  balanced columns, footnotes at the foot of the right page, headers and footers that hold
+  whatever the body can, with working page numbers — `PAGEREF` included, so a table of contents
+  shows where headings actually landed — text flowing round floating pictures and text boxes —
+  down both sides, and along a wrapping polygon — vertical table cells, Hebrew and shaped Arabic
+  laid right-to-left. Optionally tagged, in which case the structure tree passes
   Inkwright's PDF/UA-1 validator. Nothing is shelled out to and no font is guessed at silently —
-  every substitution is named in the diagnostics.
+  every substitution, and whatever could not be drawn, is named in the diagnostics.
 - **Markdown with explicit fidelity, both ways.** `document.ToMarkdown()` projects headings,
   formatting, links, bookmarks, tracked-change views, lists, tables, pictures and notes into
   deterministic GitHub Markdown or CommonMark; `MarkdownImporter.Import` reads CommonMark and

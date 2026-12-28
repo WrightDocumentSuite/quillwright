@@ -14,7 +14,8 @@ internal static class BidiLine
 {
     /// <summary>
     /// Rearranges a line's fragments into visual order. Tabs pin their surroundings: only the
-    /// stretches between them are rearranged, which is how a word processor treats them.
+    /// stretches between them are rearranged. In a right-to-left paragraph the tabs lead leftwards,
+    /// so the stretches themselves follow one another from the right.
     /// </summary>
     /// <param name="line">The line to rearrange, fragments in logical order.</param>
     /// <param name="baseRightToLeft">Whether the paragraph reads right-to-left.</param>
@@ -28,11 +29,26 @@ internal static class BidiLine
         foreach (InlineFragment fragment in line.Fragments)
             any |= fragment is TextFragment { RightToLeft: true };
 
-        if (!any)
+        if (!any || line.Fragments.Count == 0)
             return;
 
+        // A bar stands where its stop is and has no place in the order of the line.
+        List<TabFragment> bars = [.. line.Fragments.OfType<TabFragment>().Where(static tab => tab.IsBar)];
+        line.Fragments.RemoveAll(static fragment => fragment is TabFragment { IsBar: true });
+
+        line.RightToLeft = baseRightToLeft;
+        if (baseRightToLeft)
+        {
+            BidiLayout.ReorderRuns(
+                line.Fragments,
+                0,
+                line.Fragments.Count,
+                static fragment => fragment is TabFragment || IsRightToLeft(fragment),
+                baseRightToLeft);
+        }
+
         int start = 0;
-        for (int i = 0; i <= line.Fragments.Count; i++)
+        for (int i = 0; i <= line.Fragments.Count && !baseRightToLeft; i++)
         {
             if (i == line.Fragments.Count || line.Fragments[i] is TabFragment)
             {
@@ -47,12 +63,21 @@ internal static class BidiLine
                 text.Visual = BidiLayout.ToVisual(text.Text);
         }
 
-        // The fragments moved; their positions walk the new order, starting where the old did.
-        double x = line.Fragments.Count > 0 ? line.Fragments.Min(static fragment => fragment.X) : 0;
+        // The fragments moved; their positions walk the new order, starting where the old did. The
+        // spaces a line ends with are no part of its width, and from the right they hang off its left.
+        double x = baseRightToLeft
+            ? line.Width - line.Fragments.Sum(static fragment => fragment.Width)
+            : line.Fragments.Select(static fragment => fragment.X).DefaultIfEmpty().Min();
         foreach (InlineFragment fragment in line.Fragments)
         {
             fragment.X = x;
             x += fragment.Width;
+        }
+
+        foreach (TabFragment bar in bars)
+        {
+            bar.X = baseRightToLeft ? line.Width - bar.X : bar.X;
+            line.Fragments.Insert(0, bar);
         }
     }
 

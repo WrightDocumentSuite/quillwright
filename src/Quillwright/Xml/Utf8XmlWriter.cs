@@ -15,11 +15,15 @@ internal sealed class Utf8XmlWriter : IAsyncDisposable
     private const int DefaultBufferSize = 64 * 1024;
     private const int FlushThreshold = 48 * 1024;
 
-    // '&', '<', '>', '"' plus every XML 1.0-invalid control character.
-    private static readonly SearchValues<char> NeedsEscape = SearchValues.Create(
-        "&<>\"\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000B\u000C\u000E\u000F" +
+    // Everything XML 1.0 has no representation for: the control characters, and the two
+    // noncharacters at the end of the first plane (XML 1.0 §2.2).
+    private const string Unwritable =
+        "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000B\u000C\u000E\u000F" +
         "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F" +
-        "\t\n\r");
+        "\uFFFE\uFFFF";
+
+    private static readonly SearchValues<char> NeedsEscape = SearchValues.Create("&<>\"\t\n\r" + Unwritable);
+    private static readonly SearchValues<char> NeedsDropping = SearchValues.Create(Unwritable);
 
     private readonly Stream _stream;
     private byte[] _buffer;
@@ -68,6 +72,21 @@ internal sealed class Utf8XmlWriter : IAsyncDisposable
         }
 
         return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    /// <summary>
+    /// Escapes an attribute value for markup that is built as text, dropping what XML cannot carry
+    /// the way <see cref="WriteAttributeText"/> does.
+    /// </summary>
+    /// <param name="value">The value as the caller gave it.</param>
+    public static string EscapeAttribute(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        if (value.AsSpan().ContainsAny(NeedsDropping))
+            value = string.Concat(value.Where(static c => !NeedsDropping.Contains(c)));
+
+        return System.Security.SecurityElement.Escape(value);
     }
 
     /// <summary>Writes the standard WordprocessingML XML declaration.</summary>

@@ -69,6 +69,7 @@ internal sealed class ParagraphLayouter
         ParagraphFormat format = _context.Resolver.ResolveParagraphFormat(paragraph);
         CharacterStyle mark = _measurer.MarkStyle(paragraph);
         ParagraphMetrics metrics = MetricsOf(format, containerWidth);
+        Losses.OfParagraph(_context.Diagnostics, format);
 
         List<NoteMark?> marks = Record(replay);
         _walker.NoteMark = NoteMark;
@@ -131,8 +132,8 @@ internal sealed class ParagraphLayouter
             Lines = lines,
             SpacingBefore = SpaceBefore(format, lines[0]),
             SpacingAfter = SpaceAfter(format, lines[^1]),
-            IndentLeft = metrics.IndentLeft,
-            IndentRight = metrics.IndentRight,
+            IndentLeft = metrics.RightToLeft ? metrics.IndentRight : metrics.IndentLeft,
+            IndentRight = metrics.RightToLeft ? metrics.IndentLeft : metrics.IndentRight,
             ContainerWidth = containerWidth,
             PageBreakBefore = format.PageBreakBefore == true,
             KeepWithNext = format.KeepWithNext == true,
@@ -197,6 +198,7 @@ internal sealed class ParagraphLayouter
         return new ParagraphMetrics
         {
             ContainerWidth = containerWidth,
+            RightToLeft = format.RightToLeft == true,
             IndentLeft = indentLeft,
             IndentRight = format.IndentRight?.Points ?? 0,
             FirstLineIndent = first,
@@ -325,14 +327,15 @@ internal sealed class ParagraphLayouter
     {
         // The spaces past the last visible character are not stretched: what they gained would
         // hang off the end of the line and leave the text a space short of the margin.
-        int spaces = line.SpaceCount - line.TrailingSpaceCount;
+        int hanging = line.TrailingSpaceCount;
+        int spaces = line.SpaceCount - hanging;
         if (spaces <= 0)
             return;
 
         double extra = slack / spaces;
         line.ExtraSpaceWidth = extra;
 
-        double shift = 0;
+        double shift = line.RightToLeft ? -extra * hanging : 0;
         foreach (InlineFragment fragment in line.Fragments)
         {
             fragment.X += shift;

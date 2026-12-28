@@ -52,7 +52,7 @@ internal sealed class PageFieldResolver
         _sectionPages.Clear();
 
         foreach (ComposedPage page in pages)
-            _sectionPages[page.Section] = _sectionPages.GetValueOrDefault(page.Section) + 1;
+            _sectionPages[page.Section] = _sectionPages.GetValueOrDefault(page.Section) + (page.IsBlank ? 0 : 1);
 
         if (bookmarks is null)
             return;

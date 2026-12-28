@@ -127,7 +127,7 @@ public class RoundTripTests
     }
 
     [Fact]
-    public async Task SectionStartIsWrittenOnThePrecedingSectionProperties()
+    public async Task ASectionStatesItsOwnStart()
     {
         WordDocument document = WordDocument.Create();
         document.Sections[0].AddParagraph("first");
@@ -140,8 +140,10 @@ public class RoundTripTests
         using (var reader = new StreamReader(stream, Encoding.UTF8))
         {
             string xml = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
-            MatchCollection types = Regex.Matches(xml, "<w:type w:val=\"([^\"]+)\"/>");
-            Assert.Equal(new[] { "continuous", "oddPage" }, types.Select(match => match.Groups[1].Value));
+            Assert.Equal(
+                new[] { "", "continuous", "oddPage" },
+                Regex.Matches(xml, "<w:sectPr.*?</w:sectPr>", RegexOptions.Singleline)
+                    .Select(section => Regex.Match(section.Value, "<w:type w:val=\"([^\"]+)\"/>").Groups[1].Value));
         }
 
         package.Position = 0;

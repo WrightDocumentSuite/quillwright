@@ -28,9 +28,15 @@ internal sealed class TextMeasurer
     private const double DefaultFontSize = 11;
 
     private readonly PdfExportContext _context;
-    private readonly Dictionary<RunFormat, CharacterStyle> _cache = [];
+    private readonly Dictionary<(RunFormat Format, PdfColor? Text), CharacterStyle> _cache = [];
 
     internal TextMeasurer(PdfExportContext context) => _context = context;
+
+    /// <summary>
+    /// The colour of text that states none, where something other than the page decides it, or
+    /// <see langword="null"/> for the ordinary black.
+    /// </summary>
+    public PdfColor? TextColor { get; set; }
 
     /// <summary>The appearance of a run whose formatting has already been resolved.</summary>
     /// <param name="resolved">Formatting after the whole style chain has been applied.</param>
@@ -38,11 +44,11 @@ internal sealed class TextMeasurer
     {
         ArgumentNullException.ThrowIfNull(resolved);
 
-        if (_cache.TryGetValue(resolved, out CharacterStyle? cached))
+        if (_cache.TryGetValue((resolved, TextColor), out CharacterStyle? cached))
             return cached;
 
         CharacterStyle style = Build(resolved);
-        _cache[resolved] = style;
+        _cache[(resolved, TextColor)] = style;
         return style;
     }
 
@@ -72,7 +78,9 @@ internal sealed class TextMeasurer
         rise += format.Position?.Points ?? 0;
 
         (double ascent, double descent, double lineHeight) = Metrics(font, size);
-        PdfColor color = _context.ColorOf(format.Color ?? Primitives.WordColor.Auto, PdfColor.Black);
+        PdfColor color = format.Color is null && TextColor is { } inherited
+            ? inherited
+            : _context.ColorOf(format.Color ?? Primitives.WordColor.Auto, PdfColor.Black);
 
         return new CharacterStyle
         {
@@ -91,7 +99,8 @@ internal sealed class TextMeasurer
             Strike = format.Strike == true,
             DoubleStrike = format.DoubleStrike == true,
             Highlight = PdfExportContext.HighlightColorOf(format.Highlight ?? HighlightColor.None),
-            Shading = ShadingOf(format.Shading),
+            Shading = _context.ShadingOf(format.Shading),
+            Losses = LossesOf(format),
             Caps = format.Caps == true,
             SmallCaps = format.SmallCaps == true,
             Hidden = format.Hidden == true,
@@ -99,15 +108,67 @@ internal sealed class TextMeasurer
         };
     }
 
-    private PdfColor? ShadingOf(Shading? shading)
+    /// <summary>
+    /// What the formatting asks for that will not be drawn. It is only noted here: whether it is a
+    /// loss depends on whether any text ends up wearing it, which the painter knows.
+    /// </summary>
+    private static TextLoss LossesOf(RunFormat format)
     {
-        if (shading is null || shading.IsEmpty || shading.Pattern == ShadingPattern.Nil)
-            return null;
+        TextLoss losses = TextLoss.None;
+        if (format.Border is { IsEmpty: false })
+            losses |= TextLoss.Border;
+        if (format.EmphasisXml is { } emphasis && !emphasis.Contains("\"none\"", StringComparison.Ordinal))
+            losses |= TextLoss.Emphasis;
+        if (format.FitTextXml is not null)
+            losses |= TextLoss.FitText;
+        if (format.EastAsianLayoutXml is not null)
+            losses |= TextLoss.EastAsianLayout;
+        if (format.Outline == true || format.Shadow == true || format.Emboss == true || format.Imprint == true ||
+            HasDrawnEffect(format.Extensions))
+        {
+            losses |= TextLoss.Effects;
+        }
 
-        // A solid pattern paints in the pattern colour; every other pattern shows the fill behind
-        // it, and approximating the weave of a stripe with its background is closer than nothing.
-        Primitives.WordColor value = shading.Pattern == ShadingPattern.Solid ? shading.Color : shading.Fill;
-        return value.IsAuto ? null : _context.ColorOf(value, PdfColor.White);
+        if (format.Underline is UnderlineStyle.Wave or UnderlineStyle.WavyHeavy or UnderlineStyle.WavyDouble)
+            losses |= TextLoss.WavyUnderline;
+
+        return losses;
+    }
+
+    /// <summary>
+    /// Whether the extension markup of a run holds one of the effects that change what the letters
+    /// look like, as opposed to the ligature and number-form switches kept beside them.
+    /// </summary>
+    private static bool HasDrawnEffect(string? extensions) =>
+        extensions is { Length: > 0 } && (
+            Holds(extensions, "glow") ||
+            Holds(extensions, "shadow") ||
+            Holds(extensions, "reflection") ||
+
+            // Word writes these three to say that there is no outline, a plain fill and a flat
+            // letter as readily as to say the opposite, so what they hold decides.
+            Holds(extensions, "textOutline", "solidFill", "gradFill") ||
+            Holds(extensions, "textFill", "gradFill", "noFill", ":alpha") ||
+            Holds(extensions, "props3d", "bevel", "extrusionH", "contourW"));
+
+    private static bool Holds(string extensions, string element, params ReadOnlySpan<string> content)
+    {
+        int start = extensions.IndexOf(":" + element, StringComparison.Ordinal);
+        if (start < 0)
+            return false;
+
+        if (content.IsEmpty)
+            return true;
+
+        int end = extensions.IndexOf(":" + element + ">", start + 1, StringComparison.Ordinal);
+        ReadOnlySpan<char> held = end < 0 ? extensions.AsSpan(start) : extensions.AsSpan(start, end - start);
+        foreach (string name in content)
+        {
+            if (held.Contains(name, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

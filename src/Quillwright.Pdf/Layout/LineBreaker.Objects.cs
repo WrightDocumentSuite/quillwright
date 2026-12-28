@@ -1,3 +1,4 @@
+using Quillwright.Formats;
 using Quillwright.Model;
 using Quillwright.Styles;
 
@@ -13,9 +14,9 @@ internal sealed partial class LineBreaker
     {
         ResolveTab();
 
-        double absolute = _line.IndentLeft + _x;
+        double absolute = LineStart + _x;
         TabStop stop = _metrics.NextStop(absolute);
-        double target = stop.Position.Points - _line.IndentLeft;
+        double target = stop.Position.Points - LineStart;
 
         if (stop.Alignment == TabAlignment.Bar)
         {
@@ -32,6 +33,11 @@ internal sealed partial class LineBreaker
             });
             return;
         }
+
+        // A float has taken the end of this line, and the stop is under it. Word lines the text up
+        // against the float instead, which is what keeps a page number beside a logo.
+        if (stop.Alignment == TabAlignment.Right && target > _line.AvailableWidth && IsWithinIndents(absolute, stop))
+            target = _line.AvailableWidth;
 
         // A stop is rounded to a twip. The content width is calculated in floating
         // point from separate page and margin lengths and may be half a twip smaller.
@@ -61,6 +67,72 @@ internal sealed partial class LineBreaker
         _x = target;
     }
 
+    /// <summary>
+    /// Whether a stop is one the paragraph's own width would have held, had nothing narrowed the
+    /// line, and lies ahead of the pen.
+    /// </summary>
+    private bool IsWithinIndents(double pen, TabStop stop)
+    {
+        double end = _metrics.IndentOf(_lines.Count) + _metrics.WidthOf(_lines.Count);
+        return stop.Position.Points <= end + 0.0251 && pen < LineStart + _line.AvailableWidth;
+    }
+
+    /// <summary>
+    /// Makes the jump of a <c>w:ptab</c>, which names its own destination: the start, the middle or
+    /// the end of the margins or of the indents. The stops of the paragraph have no say in it, and
+    /// that is what a header relies on when its page changes size.
+    /// </summary>
+    /// <remarks>
+    /// The rules are Word's own, measured: the destination is held inside the line, so a tab to the
+    /// right margin stops at the right indent or at a float, and a tab whose destination the text
+    /// has already passed carries on to that same place on the next line. The middle of the indents
+    /// is the middle between the leading indent and the far margin; the far indent has no part in it.
+    /// </remarks>
+    private void AddPositionalTab(InlineItem item)
+    {
+        ResolveTab();
+
+        double target = PlaceOf(item.Position);
+        if (_x > target + 0.01 && !_line.IsEmpty)
+        {
+            BreakLine();
+            target = Math.Max(_x, PlaceOf(item.Position));
+        }
+
+        _line.Fragments.Add(new TabFragment
+        {
+            Style = item.Style,
+            Leader = item.Position.Leader,
+            Alignment = item.Position.Alignment,
+            X = _x,
+            Width = Math.Max(0, target - _x),
+            Ascent = item.Style.Ascent,
+            Descent = item.Style.Descent,
+            LineHeight = item.Style.LineHeight,
+            Link = item.Link,
+        });
+
+        if (item.Position.Alignment is not TabAlignment.Left)
+            _pending = new PendingTab(_line.Fragments.Count - 1, _x, target, item.Position.Alignment);
+
+        _x = target;
+    }
+
+    /// <summary>The destination of a positional tab, measured from the start of the line.</summary>
+    private double PlaceOf(PositionalTabStop stop)
+    {
+        double start = stop.FromIndents ? _metrics.IndentLeft : 0;
+        double end = _metrics.ContainerWidth;
+        double place = stop.Alignment switch
+        {
+            TabAlignment.Center => (start + end) / 2,
+            TabAlignment.Right => end,
+            _ => start,
+        };
+
+        return Math.Clamp(place - LineStart, 0, Math.Max(0, _line.AvailableWidth));
+    }
+
     private void AddPicture(InlineItem item)
     {
         Picture picture = item.Picture!;
@@ -70,7 +142,7 @@ internal sealed partial class LineBreaker
         if (width <= 0 || height <= 0)
             return;
 
-        if (_x + width > _line.AvailableWidth && !_line.IsEmpty)
+        if (Overflows(width) && !_line.IsEmpty)
             BreakLine();
 
         _line.Fragments.Add(new ImageFragment
@@ -99,7 +171,7 @@ internal sealed partial class LineBreaker
         if (width <= 0 || height <= 0)
             return;
 
-        if (_x + width > _line.AvailableWidth && !_line.IsEmpty)
+        if (Overflows(width) && !_line.IsEmpty)
             BreakLine();
 
         _line.Fragments.Add(new ShapeFragment
@@ -128,7 +200,7 @@ internal sealed partial class LineBreaker
         if (equation.Width <= 0 && equation.Height <= 0)
             return;
 
-        if (_x + equation.Width > _line.AvailableWidth && !_line.IsEmpty)
+        if (Overflows(equation.Width) && !_line.IsEmpty)
             BreakLine();
 
         _line.Fragments.Add(new EquationFragment
@@ -155,7 +227,7 @@ internal sealed partial class LineBreaker
         if (chart.Width <= 0 || chart.Height <= 0)
             return;
 
-        if (_x + chart.Width > _line.AvailableWidth && !_line.IsEmpty)
+        if (Overflows(chart.Width) && !_line.IsEmpty)
             BreakLine();
 
         _line.Fragments.Add(new ChartFragment

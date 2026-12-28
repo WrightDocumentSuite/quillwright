@@ -11,13 +11,13 @@ namespace Quillwright.Formats;
 /// A section ends at the paragraph whose properties carry a <c>w:sectPr</c>, and the last
 /// section's properties sit at the end of the body. Collecting blocks until a break appears
 /// and then closing a section reproduces exactly that rule, and each section is wired to the
-/// header and footer parts its references name.
+/// header and footer parts its references name. Everything in a <c>w:sectPr</c> is about the
+/// section it closes, <c>w:type</c> included: it says how that section starts, not the next one.
 /// </remarks>
 internal sealed class BodyBuffer
 {
     private readonly LoadContext _context;
     private readonly List<Block> _pending = [];
-    private SectionStart _nextStart = SectionStart.NextPage;
 
     public BodyBuffer(LoadContext context) => _context = context;
 
@@ -55,13 +55,6 @@ internal sealed class BodyBuffer
 
     private void CloseSection(SectionProperties properties)
     {
-        // A sectPr belongs to the section it terminates, except for w:type: OOXML defines that
-        // value as the kind of break which starts the following section.  Keep the public model
-        // convenient for layout (Start means how this section starts) by carrying the parsed
-        // value forward to the next section.
-        SectionStart followingStart = properties.Start;
-        properties.Start = _nextStart;
-
         var section = new Section { Properties = properties };
         foreach (Block block in _pending)
         {
@@ -76,7 +69,6 @@ internal sealed class BodyBuffer
         _pending.Clear();
         _context.Document.Sections.Add(section);
         WireHeadersAndFooters(section, properties);
-        _nextStart = followingStart;
     }
 
     private void WireHeadersAndFooters(Section section, SectionProperties properties)

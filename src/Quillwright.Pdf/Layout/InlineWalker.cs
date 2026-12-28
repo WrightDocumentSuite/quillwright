@@ -1,5 +1,6 @@
 using System.Text;
 using Inkwright.Text;
+using Quillwright.Formats;
 using Quillwright.Model;
 using Quillwright.Styles;
 
@@ -53,7 +54,7 @@ internal sealed class InlineWalker
         Dictionary<int, InlineObject> objects = Anchored(paragraph);
         List<(int Start, int End, Hyperlink Link)> links = Links(paragraph);
         bool compute = _context.Options.UpdatePageFields;
-        List<(int Start, int End, SimpleField Field)> simple = compute ? SimpleFields(paragraph) : [];
+        List<(int Start, int End, SimpleField Field)> simple = SimpleFields(paragraph, compute);
         var fields = new FieldTracker(compute);
 
         _buffer.Clear();
@@ -122,7 +123,40 @@ internal sealed class InlineWalker
         }
 
         Flush(items);
+        AddTrailingFields(items, paragraph, simple, links);
         return items;
+    }
+
+    /// <summary>
+    /// Prints the simple fields that hold nothing and stand at the very end of the paragraph, where
+    /// no character is left to notice them at. A generator that leaves the page number to Word
+    /// writes them like this.
+    /// </summary>
+    private void AddTrailingFields(
+        List<InlineItem> items,
+        Paragraph paragraph,
+        List<(int Start, int End, SimpleField Field)> simple,
+        List<(int Start, int End, Hyperlink Link)> links)
+    {
+        foreach ((int start, int end, SimpleField field) in simple)
+        {
+            if (start != end || start != paragraph.TextLength || FieldTracker.Parse(field.Instruction) is not { } computed)
+                continue;
+
+            CharacterStyle style = items.Count > 0 ? items[^1].Style : _measurer.MarkStyle(paragraph);
+            items.Add(PageField(style, computed, LinkAt(links, start)));
+        }
+    }
+
+    private void ReportField(string? keyword)
+    {
+        if (keyword is not null)
+        {
+            _context.Diagnostics.Add(
+                PdfExportWarningKind.ContentSkipped,
+                $"A {keyword} field carries no saved result, so nothing was printed for it. Update the fields before export.",
+                "field-" + keyword.ToLowerInvariant());
+        }
     }
 
     private void Append(List<InlineItem> items, char c, CharacterStyle style, Hyperlink? link)
@@ -178,6 +212,19 @@ internal sealed class InlineWalker
             case FieldCharacter boundary:
                 if (fields.Boundary(boundary.Kind, boundary.Locked) is { } computed && visible)
                     items.Add(PageField(style, computed, link));
+                else if (visible)
+                    ReportField(fields.Missing);
+
+                break;
+
+            case PositionalTab tab when visible && fields.Prints:
+                items.Add(new InlineItem
+                {
+                    Kind = InlineKind.PositionalTab,
+                    Style = style,
+                    Position = PositionalTabReader.Parse(tab.Xml),
+                    Link = link,
+                });
                 break;
 
             case Break { Kind: BreakKind.Page } when visible && fields.Prints:
@@ -286,11 +333,21 @@ internal sealed class InlineWalker
                 AddChart(items, frame, style, format, link);
                 break;
 
-            case RawInline:
+            case RawInline when visible && fields.Prints:
                 _context.Diagnostics.Add(
                     PdfExportWarningKind.ContentSkipped,
                     "Content the model keeps verbatim — legacy drawings, embedded objects — is not drawn.",
                     "raw");
+                break;
+
+            // Everything that reaches here prints nothing because it is hidden or stands in a
+            // field's instruction. An object of a kind this walk does not know must not be able to
+            // slip through as one of those.
+            case { } unknown when visible && fields.Prints && unknown is not (NoteReference or NoteNumberMark or RenderedPageBreak):
+                _context.Diagnostics.Add(
+                    PdfExportWarningKind.ContentSkipped,
+                    $"Content of a kind the renderer does not know ({unknown.GetType().Name}) is not drawn.",
+                    "inline-content");
                 break;
 
             default:
@@ -382,13 +439,19 @@ internal sealed class InlineWalker
         return links;
     }
 
-    private static List<(int Start, int End, SimpleField Field)> SimpleFields(Paragraph paragraph)
+    /// <summary>The simple fields whose result the exporter works out itself.</summary>
+    private List<(int Start, int End, SimpleField Field)> SimpleFields(Paragraph paragraph, bool compute)
     {
         List<(int, int, SimpleField)> fields = [];
         foreach ((int start, int length, InlineRange range) in paragraph.Ranges)
         {
-            if (range is SimpleField { Locked: false } field && FieldTracker.Parse(field.Instruction) is not null)
+            if (range is not SimpleField field)
+                continue;
+
+            if (compute && !field.Locked && FieldTracker.Parse(field.Instruction) is not null)
                 fields.Add((start, start + length, field));
+            else if (length == 0)
+                ReportField(FieldTracker.Unprinted(field.Instruction));
         }
 
         return fields;

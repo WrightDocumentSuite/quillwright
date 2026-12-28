@@ -200,6 +200,11 @@ public sealed record RunFormat
     /// and neither are <c>rtl</c> (§17.3.2.30) or <c>cs</c> (§17.3.2.6) — treating those two as
     /// toggles turns a right-to-left run left-to-right whenever two layers of the hierarchy
     /// both ask for it.
+    /// <para>
+    /// A font is named either outright or through a slot of the theme, and the two are one property
+    /// with two spellings: a layer that states either takes the place of both below it. When one
+    /// layer states both, both are kept and the theme is the one in force (§17.3.2.26).
+    /// </para>
     /// </remarks>
     public RunFormat Merge(RunFormat? over)
     {
@@ -211,15 +216,15 @@ public sealed record RunFormat
             MarkRevisionXml = over.MarkRevisionXml ?? MarkRevisionXml,
             ChangeXml = over.ChangeXml ?? ChangeXml,
             StyleId = over.StyleId ?? StyleId,
-            FontAscii = over.FontAscii ?? FontAscii,
-            FontHighAnsi = over.FontHighAnsi ?? FontHighAnsi,
-            FontEastAsia = over.FontEastAsia ?? FontEastAsia,
-            FontComplexScript = over.FontComplexScript ?? FontComplexScript,
+            FontAscii = over.FontAscii ?? (over.FontAsciiTheme is null ? FontAscii : null),
+            FontHighAnsi = over.FontHighAnsi ?? (over.FontHighAnsiTheme is null ? FontHighAnsi : null),
+            FontEastAsia = over.FontEastAsia ?? (over.FontEastAsiaTheme is null ? FontEastAsia : null),
+            FontComplexScript = over.FontComplexScript ?? (over.FontComplexScriptTheme is null ? FontComplexScript : null),
             FontHint = over.FontHint ?? FontHint,
-            FontAsciiTheme = over.FontAsciiTheme ?? FontAsciiTheme,
-            FontHighAnsiTheme = over.FontHighAnsiTheme ?? FontHighAnsiTheme,
-            FontEastAsiaTheme = over.FontEastAsiaTheme ?? FontEastAsiaTheme,
-            FontComplexScriptTheme = over.FontComplexScriptTheme ?? FontComplexScriptTheme,
+            FontAsciiTheme = over.FontAsciiTheme ?? (over.FontAscii is null ? FontAsciiTheme : null),
+            FontHighAnsiTheme = over.FontHighAnsiTheme ?? (over.FontHighAnsi is null ? FontHighAnsiTheme : null),
+            FontEastAsiaTheme = over.FontEastAsiaTheme ?? (over.FontEastAsia is null ? FontEastAsiaTheme : null),
+            FontComplexScriptTheme = over.FontComplexScriptTheme ?? (over.FontComplexScript is null ? FontComplexScriptTheme : null),
             Bold = Toggle(Bold, over.Bold),
             BoldComplexScript = Toggle(BoldComplexScript, over.BoldComplexScript),
             Italic = Toggle(Italic, over.Italic),

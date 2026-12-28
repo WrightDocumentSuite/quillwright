@@ -28,6 +28,7 @@ internal sealed partial class PageComposer
     {
         _section = section;
         SectionStart start = section.Properties.Start;
+        Losses.OfSection(_context.Diagnostics, section.Properties, _context.Source.Settings);
 
         if (section.Properties.TextDirection is { } direction && direction != TextDirection.LeftToRightTopToBottom)
         {
@@ -37,12 +38,17 @@ internal sealed partial class PageComposer
                 "vertical-section");
         }
 
-        if (start == SectionStart.Continuous && _page is not null)
+        if (Continues(section))
         {
+            // The page is the one the section before opened, its header, its top and its foot
+            // included; only the side margins are the section's own from here on.
+            PageGeometry setup = Current.Geometry.WithSidesOf(SetupOf(section, Current.Number));
+            _unplaced = true;
+
             // Plain text flowing into plain text carries on down the page. Anything else — a
             // band of columns ending, or beginning — closes the old band and opens a new one
             // below it, which is what a continuous break does to a page.
-            ColumnBand next = ColumnBand.Of(section.Properties, Current.Geometry);
+            ColumnBand next = ColumnBand.Of(section.Properties, setup);
             if (_columns.Count == 1 && next.Matches(_columns))
                 return;
 
@@ -50,19 +56,47 @@ internal sealed partial class PageComposer
             return;
         }
 
+        // The next column of a page that has as many of them is still the page's own column.
+        if (start == SectionStart.NextColumn && _page is not null && _columns.Count > 1 &&
+            Math.Max(section.Properties.Columns.Count, section.Properties.Columns.Columns.Count) == _columns.Count)
+        {
+            _unplaced = true;
+            NewColumn();
+            _bandShared = _column > 0;
+            return;
+        }
+
         ClosePage();
-        StartPage(section, sectionStart: true);
 
         if (start is SectionStart.EvenPage or SectionStart.OddPage)
         {
-            bool wantsEven = start == SectionStart.EvenPage;
-            if (_page!.Number % 2 == 0 != wantsEven)
+            // Where the numbers start, or start again, the section takes one of the right kind. Where
+            // they go on, a page is left empty.
+            int remainder = start == SectionStart.EvenPage ? 0 : 1;
+            if ((section.Properties.PageNumbering.Start ?? (_page is null ? _nextNumber : null)) is { } first)
             {
-                ClosePage();
-                StartPage(section, sectionStart: true);
+                StartPage(section, sectionStart: true, Math.Abs(first % 2) == remainder ? first : first + 1);
+                return;
             }
+
+            if (Math.Abs(_nextNumber % 2) != remainder)
+                StartPage(section, sectionStart: false, blank: true);
         }
+
+        StartPage(section, sectionStart: true);
     }
+
+    /// <summary>
+    /// Whether a section goes on down the page the one before it ends on. It cannot when it is
+    /// printed on other paper, whatever it asks for.
+    /// </summary>
+    private bool Continues(Section section) =>
+        section.Properties.Start == SectionStart.Continuous && _page is { } page &&
+        page.Geometry.SamePaper(PageGeometry.From(section.Properties));
+
+    /// <summary>The page a section asks for, its sides swapped where facing pages mirror each other.</summary>
+    private PageGeometry SetupOf(Section section, int number) => PageGeometry.From(
+        section.Properties, mirrored: number % 2 == 0 && _context.Source.Settings.MirrorMargins);
 
     /// <summary>Finishes the page that is closing: the rules between its columns, then its notes.</summary>
     private void ClosePage()
@@ -72,7 +106,11 @@ internal sealed partial class PageComposer
     }
 
     /// <summary>Opens a page under the current section's page setup.</summary>
-    private ComposedPage StartPage(Section section, bool sectionStart)
+    /// <param name="section">The section whose page it is.</param>
+    /// <param name="sectionStart">Whether the section starts on it.</param>
+    /// <param name="number">The number to give it, when it is not the one the section states or the next in turn.</param>
+    /// <param name="blank">Whether the page is there only to be turned.</param>
+    private ComposedPage StartPage(Section section, bool sectionStart, int? number = null, bool blank = false)
     {
         if (_pages.Count >= _context.Options.MaxPages)
         {
@@ -82,27 +120,37 @@ internal sealed partial class PageComposer
                 $"{nameof(PdfExportOptions)}.{nameof(PdfExportOptions.MaxPages)} if the document really is this long.");
         }
 
-        if (sectionStart && section.Properties.PageNumbering.Start is { } restart)
+        if (sectionStart && (number ?? section.Properties.PageNumbering.Start) is { } restart)
             _nextNumber = restart;
 
-        bool mirrored = _nextNumber % 2 == 0 && section.Properties.RightToLeftGutter;
-        (double header, double footer) = FurnitureHeights(section);
+        // How much of the page the body gets depends on the header and the footer this very page
+        // shows, not on the tallest the section has.
+        PageGeometry bare = SetupOf(section, _nextNumber);
+        FurnitureStack? header = MeasureFurniture(
+            FurnitureOf(section, _nextNumber, sectionStart, footer: false), bare);
+        FurnitureStack? footer = MeasureFurniture(
+            FurnitureOf(section, _nextNumber, sectionStart, footer: true), bare);
+
         var page = new ComposedPage(
-            PageGeometry.From(section.Properties, mirrored, header, footer),
+            bare.WithFurniture(header?.Height ?? 0, footer?.Height ?? 0),
             section,
             _pages.Count,
             _nextNumber)
         {
             IsSectionStart = sectionStart,
+            IsBlank = blank,
         };
 
         _pages.Add(page);
         _page = page;
         _section = section;
+        _unplaced = false;
         _nextNumber++;
         _cursor = page.Geometry.ContentTop;
         _hasContent = false;
         _wrapObstacles.Clear();
+        _wrapObstacles.AddRange(header?.Obstacles ?? []);
+        _wrapObstacles.AddRange(footer?.Obstacles ?? []);
         ResetColumns(ColumnBand.Of(section.Properties, page.Geometry), page.Geometry.ContentTop);
         MarkBandStart();
         return page;
@@ -114,7 +162,7 @@ internal sealed partial class PageComposer
         // The rules and the notes belong to the page that is closing, and only now is it certain
         // what they are.
         ClosePage();
-        StartPage(_section, sectionStart: false);
+        StartPage(_section, sectionStart: _unplaced);
     }
 
 
@@ -135,7 +183,7 @@ internal sealed partial class PageComposer
         if (x2 <= x1)
             return;
 
-        if (box.Shading is { } shading && Fill(shading) is { } color)
+        if (_context.ShadingOf(box.Shading) is { } color)
         {
             Current.Items.Add(new FillItem
             {
@@ -192,14 +240,5 @@ internal sealed partial class PageComposer
                 Style = line.Style,
             });
         }
-    }
-
-    private PdfColor? Fill(Shading shading)
-    {
-        if (shading.IsEmpty || shading.Pattern is ShadingPattern.Nil)
-            return null;
-
-        Primitives.WordColor value = shading.Pattern == ShadingPattern.Solid ? shading.Color : shading.Fill;
-        return value.IsAuto ? null : _context.ColorOf(value, PdfColor.White);
     }
 }

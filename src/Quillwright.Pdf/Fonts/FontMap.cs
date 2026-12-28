@@ -1,5 +1,6 @@
 using Inkwright;
 using Inkwright.Fonts;
+using Quillwright.Model;
 using Quillwright.Styles;
 
 namespace Quillwright.Pdf.Fonts;
@@ -26,7 +27,8 @@ internal sealed class FontMap
     private const string MinorLatinDefault = "Calibri";
     private const string MajorLatinDefault = "Calibri Light";
     private const string MinorEastAsianDefault = "MS Mincho";
-    private const string BidiDefault = "Arial";
+    private const string MinorBidiDefault = "Arial";
+    private const string MajorBidiDefault = "Times New Roman";
 
     /// <summary>
     /// Faces that stand in for a family that is not installed, in descending order of fidelity.
@@ -36,6 +38,8 @@ internal sealed class FontMap
     private static readonly Dictionary<string, string[]> Substitutes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Calibri"] = ["Carlito", "Segoe UI", "Arial", "Liberation Sans", "DejaVu Sans"],
+        ["Aptos"] = ["Calibri", "Carlito", "Segoe UI", "Arial", "Liberation Sans"],
+        ["Aptos Display"] = ["Calibri Light", "Calibri", "Carlito", "Segoe UI", "Arial", "Liberation Sans"],
         ["Calibri Light"] = ["Carlito", "Segoe UI", "Calibri", "Arial", "Liberation Sans"],
         ["Cambria"] = ["Caladea", "Georgia", "Times New Roman", "Liberation Serif", "DejaVu Serif"],
         ["Cambria Math"] = ["Cambria", "Caladea", "Times New Roman", "Liberation Serif"],
@@ -67,8 +71,11 @@ internal sealed class FontMap
     private readonly PdfExportDiagnostics _diagnostics;
     private readonly Dictionary<(string Family, bool Bold, bool Italic), PdfFont> _cache = [];
 
-    internal FontMap(PdfDocument pdf, PdfExportOptions options, PdfExportDiagnostics diagnostics)
+    private readonly DocumentTheme? _theme;
+
+    internal FontMap(PdfDocument pdf, PdfExportOptions options, PdfExportDiagnostics diagnostics, DocumentTheme? theme = null)
     {
+        _theme = theme;
         _pdf = pdf;
         _options = options;
         _diagnostics = diagnostics;
@@ -85,7 +92,7 @@ internal sealed class FontMap
         if (format.RightToLeft == true)
         {
             return Resolve(
-                string.IsNullOrEmpty(format.FontComplexScript) ? FamilyOf(format) : format.FontComplexScript,
+                ComplexFamilyOf(format),
                 format.BoldComplexScript ?? format.Bold == true,
                 format.ItalicComplexScript ?? format.Italic == true);
         }
@@ -110,28 +117,24 @@ internal sealed class FontMap
     }
 
     /// <summary>
-    /// The family a run asks for, choosing between the four slots the same way a consumer does:
-    /// the Latin slot unless a theme names it, and the theme's own default when it does.
+    /// The family a run asks for, choosing between the four slots the same way a consumer does. A
+    /// slot of the theme goes before a family named beside it, as it does in Word; a document
+    /// without a theme part, or with one that leaves the slot open, gets the family the stock
+    /// Office theme puts there.
     /// </summary>
-    /// <remarks>
-    /// Word stores the theme's font list in the drawing part rather than in the styles, and
-    /// Quillwright's theme model carries only colours, so a theme slot resolves to the family the
-    /// stock Office theme puts there. That is right for the overwhelming majority of documents and
-    /// wrong only for one built on a custom theme, which then substitutes rather than misreports.
-    /// </remarks>
-    private static string? FamilyOf(RunFormat format)
+    private string? FamilyOf(RunFormat format)
     {
-        if (!string.IsNullOrEmpty(format.FontAscii))
-            return format.FontAscii;
-
-        if (!string.IsNullOrEmpty(format.FontHighAnsi))
-            return format.FontHighAnsi;
-
         if (format.FontAsciiTheme is { Length: > 0 } theme)
             return ThemeFamily(theme);
 
+        if (!string.IsNullOrEmpty(format.FontAscii))
+            return format.FontAscii;
+
         if (format.FontHighAnsiTheme is { Length: > 0 } highAnsiTheme)
             return ThemeFamily(highAnsiTheme);
+
+        if (!string.IsNullOrEmpty(format.FontHighAnsi))
+            return format.FontHighAnsi;
 
         if (!string.IsNullOrEmpty(format.FontEastAsia))
             return format.FontEastAsia;
@@ -139,11 +142,20 @@ internal sealed class FontMap
         return format.FontComplexScript;
     }
 
-    private static string ThemeFamily(string slot) => slot switch
+    private string? ComplexFamilyOf(RunFormat format)
+    {
+        if (format.FontComplexScriptTheme is { Length: > 0 } theme)
+            return ThemeFamily(theme);
+
+        return string.IsNullOrEmpty(format.FontComplexScript) ? FamilyOf(format) : format.FontComplexScript;
+    }
+
+    private string ThemeFamily(string slot) => _theme?.Font(slot) ?? slot switch
     {
         "majorHAnsi" or "majorAscii" => MajorLatinDefault,
         "majorEastAsia" or "minorEastAsia" => MinorEastAsianDefault,
-        "majorBidi" or "minorBidi" => BidiDefault,
+        "majorBidi" => MajorBidiDefault,
+        "minorBidi" => MinorBidiDefault,
         _ => MinorLatinDefault,
     };
 

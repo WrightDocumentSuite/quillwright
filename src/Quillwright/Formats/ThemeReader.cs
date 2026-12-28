@@ -6,14 +6,15 @@ using Quillwright.Primitives;
 namespace Quillwright.Formats;
 
 /// <summary>
-/// Reads the colour scheme out of the theme part, and the map that says which of its slots a
-/// WordprocessingML colour means (ECMA-376 part 1 §20.1.6.2, ISO/IEC 29500-1 §17.15.1.20).
+/// Reads the colours and the fonts out of the theme part, and the map that says which of its
+/// slots a WordprocessingML colour means (ECMA-376 part 1 §20.1.6.2, §20.1.4.1.18, ISO/IEC
+/// 29500-1 §17.15.1.20).
 /// </summary>
 /// <remarks>
-/// The theme part is carried through untouched, because almost all of it — fonts, fills, line
-/// styles, effects — is drawing-layer material the model has no place for. Its twelve colours
-/// are the exception: without them a run that names a theme slot has a name and no value, so
-/// the scheme alone is read out and the part itself is still written back as it arrived.
+/// The theme part is carried through untouched, because almost all of it — fills, line styles,
+/// effects — is drawing-layer material the model has no place for. Its twelve colours and its two
+/// fonts are the exception: without them a run that names a theme slot has a name and no value, so
+/// those alone are read out and the part itself is still written back as it arrived.
 /// </remarks>
 internal static class ThemeReader
 {
@@ -36,7 +37,7 @@ internal static class ThemeReader
             return null;
         }
 
-        if (theme.Scheme.Count == 0)
+        if (theme.Scheme.Count == 0 && !theme.HasFonts)
             return null;
 
         ReadMapping(mapping, theme);
@@ -61,13 +62,52 @@ internal static class ThemeReader
                 continue;
             }
 
-            if (reader.LocalName != "clrScheme")
+            if (reader.LocalName is not ("clrScheme" or "fontScheme"))
                 continue;
 
-            using XmlReader scheme = reader.ReadSubtree();
-            scheme.Read();
-            ReadSlots(scheme, theme);
-            return;
+            bool fonts = reader.LocalName == "fontScheme";
+            using (XmlReader scheme = reader.ReadSubtree())
+            {
+                scheme.Read();
+                if (fonts)
+                    ReadFonts(scheme, theme);
+                else
+                    ReadSlots(scheme, theme);
+            }
+
+            // The fonts follow the colours, and nothing after them is read.
+            if (fonts)
+                return;
+        }
+    }
+
+    /// <summary>
+    /// Reads the two fonts of the scheme, each in the three writings a run can name: Latin, East
+    /// Asian and complex. The last two are usually left empty for the language to decide.
+    /// </summary>
+    private static void ReadFonts(XmlReader scheme, DocumentTheme theme)
+    {
+        string? family = null;
+        while (scheme.Read())
+        {
+            if (scheme.NodeType != XmlNodeType.Element)
+                continue;
+
+            switch (scheme.LocalName)
+            {
+                case "majorFont":
+                    family = "major";
+                    break;
+                case "minorFont":
+                    family = "minor";
+                    break;
+                case "latin" or "ea" or "cs" when family is not null &&
+                    scheme.GetAttribute("typeface") is { Length: > 0 } typeface:
+                    theme.DefineFont(family + scheme.LocalName, typeface);
+                    break;
+                default:
+                    break;
+            }
         }
     }
 

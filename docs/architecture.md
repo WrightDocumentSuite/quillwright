@@ -333,7 +333,10 @@ What follows is why.
   text box are reachable from `AllContainers`, so replace and text extraction find them, while
   the geometry, fill and wrapping are kept as the bytes they arrived as. Word writes the same
   words twice, once as a modern drawing and once as a VML fallback; the model holds them once
-  and writes both, so an edit cannot leave the two disagreeing.
+  and writes both, so an edit cannot leave the two disagreeing. Several boxes in one group are told
+  apart by where they stand in the markup, not by their words: two that say the same are still two.
+  What a renderer needs to know about the members of a group — place, fill, outline, and what about
+  them is not modelled — is read off the same bytes, internally.
 - **Macros are read but never authored.** `document.Macros` decodes the VBA project of a
   `.docm` or a `.doc` into module names, source, references and protection state; nothing writes
   one, and the `.doc` writer drops the project with a warning. A user form's controls are
@@ -380,3 +383,13 @@ What follows is why.
   stores the value it computed beside the name, so every such colour in the corpus is a worked
   example with the answer at the back. Most agree exactly and none is more than a single step
   out in one channel.
+- **A font and a theme font are one property.** `w:ascii` and `w:asciiTheme` are two attributes
+  that say the same thing, so when formats are merged a layer that states either replaces both of
+  the layer below; keeping them apart lets a family from a style survive under a theme font set on
+  the run, or the other way round. Within one layer the theme wins, as in Word. The names behind
+  the slots are read from the theme part, which is still copied byte for byte.
+- **A section's `w:type` is its own.** `SectionProperties.Start` says how that section starts and
+  is written into its own `w:sectPr`, the last one included. Between 0.2.3 and 0.3.1 it was taken
+  for the start of the *following* section. Documents created by those versions have every start one
+  section too early, ones they loaded and saved lack the last, and neither can be told from a
+  document that means it.

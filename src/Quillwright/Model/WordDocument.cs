@@ -696,7 +696,7 @@ public sealed partial class WordDocument
                 Paragraph paragraph => paragraph.Objects
                     .Select(static entry => entry.Object)
                     .OfType<Shape>()
-                    .Select(static shape => shape.Content),
+                    .SelectMany(static shape => shape.TextBoxes),
                 _ => [],
             };
 

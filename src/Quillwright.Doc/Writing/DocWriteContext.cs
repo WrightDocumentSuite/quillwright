@@ -142,7 +142,7 @@ internal sealed class DocWriteContext
                 break;
             case Shape shape:
                 Warn(WarningCode.PreservedVerbatim, "A text box was flattened to its text; its shape is not converted.");
-                story.WriteText(shape.Content.GetText(), BuildRun(format));
+                story.WriteText(shape.GetText() ?? string.Empty, BuildRun(format));
                 break;
             case MathObject math when OfficeMathText.Flatten(math) is { } formula:
                 Warn(WarningCode.PreservedVerbatim, "An equation was flattened to its text; the binary format has no equation of its own.");

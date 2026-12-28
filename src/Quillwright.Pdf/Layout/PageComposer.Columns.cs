@@ -27,6 +27,18 @@ internal sealed partial class PageComposer
     /// <summary>Whether anything at all has landed on the current page, in any column.</summary>
     private bool _pageHasContent;
 
+    /// <summary>
+    /// Whether the section being laid out follows the one before it on the same page and has not
+    /// put anything there yet. Should it not fit, it starts on the next page as if told to.
+    /// </summary>
+    private bool _unplaced;
+
+    /// <summary>
+    /// Whether the band also holds text of the section before, which a section that starts in the
+    /// next column shares it with. Such a band cannot be played again by one of them.
+    /// </summary>
+    private bool _bandShared;
+
     /// <summary>The left edge of the column being filled.</summary>
     private double CurrentLeft
     {
@@ -52,6 +64,12 @@ internal sealed partial class PageComposer
     {
         _hasContent = true;
         _pageHasContent = true;
+
+        // The page keeps the number the section before gave it, but counts as this section's first.
+        if (_unplaced && _section.Properties.PageNumbering.Start is { } restart)
+            _nextNumber = restart + 1;
+
+        _unplaced = false;
     }
 
     /// <summary>
@@ -80,6 +98,7 @@ internal sealed partial class PageComposer
         _columnDepth = new double[columns.Count];
         _column = 0;
         _bandTop = top;
+        _bandShared = false;
         _pageHasContent = false;
     }
 
@@ -105,6 +124,7 @@ internal sealed partial class PageComposer
         _columnDepth = new double[next.Count];
         _column = 0;
         _bandTop = depth;
+        _bandShared = false;
         _cursor = depth;
         _hasContent = false;
         MarkBandStart();

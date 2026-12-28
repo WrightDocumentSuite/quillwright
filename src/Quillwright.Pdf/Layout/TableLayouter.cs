@@ -52,6 +52,8 @@ internal sealed class TableLayouter
             SpacingAfter = 0,
         };
 
+        Losses.OfTable(_context.Diagnostics, table, tableFormat);
+
         // A nested table measures inside this one, so the turned cells collected here are kept
         // apart from any the caller is still gathering.
         List<(CellBox Cell, int Row)> outer = _turned;
@@ -411,15 +413,8 @@ internal sealed class TableLayouter
         }
     }
 
-    private PdfColor? FillOf(TableFormat table, TableCellFormat cell)
-    {
-        Shading? shading = cell.Shading ?? table.Shading;
-        if (shading is null || shading.IsEmpty || shading.Pattern == ShadingPattern.Nil)
-            return null;
-
-        Primitives.WordColor value = shading.Pattern == ShadingPattern.Solid ? shading.Color : shading.Fill;
-        return value.IsAuto ? null : _context.ColorOf(value, PdfColor.White);
-    }
+    private PdfColor? FillOf(TableFormat table, TableCellFormat cell) =>
+        _context.ShadingOf(cell.Shading ?? table.Shading);
 
     /// <summary>
     /// How much room each column's content would like: the widest word it must not break, and the

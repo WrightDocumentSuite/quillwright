@@ -16,7 +16,7 @@ namespace Quillwright.Pdf.Layout;
 /// chart is *of*: the kind, the title, the series and the categories and values behind them,
 /// which is what the reader already models. From that it draws the chart plainly, in the
 /// colours Office uses, which is a great deal closer to the document than the empty rectangle
-/// that used to be left in its place.
+/// that used to be left in its place. What was left out is said.
 /// </para>
 /// <para>
 /// The kinds that can be drawn from cached values alone are bars, lines and pies. Anything else
@@ -84,38 +84,40 @@ internal sealed partial class ChartLayouter
         if (plot.Height < 8 || plot.Width < 16)
             return layout;
 
-        Plot(layout, chart, style, plot);
+        if (Plot(layout, chart, style, plot))
+            Losses.OfChart(_diagnostics, chart.Losses);
+
         return layout;
     }
 
-    /// <summary>Draws the series into the plot area, in whichever way the chart's kind calls for.</summary>
-    private void Plot(ChartLayout layout, Chart chart, CharacterStyle style, in Area plot)
+    /// <summary>Draws the series into the plot area, in whichever way the chart's kind calls for, and answers whether it could.</summary>
+    private bool Plot(ChartLayout layout, Chart chart, CharacterStyle style, in Area plot)
     {
         switch (chart.Kind)
         {
             case ChartKind.Bar:
                 Bars(layout, chart, style, plot);
-                return;
+                return true;
 
             case ChartKind.Line or ChartKind.Area or ChartKind.Scatter:
                 Lines(layout, chart, style, plot);
-                return;
+                return true;
 
             case ChartKind.Pie or ChartKind.Doughnut:
                 Pie(layout, chart, plot, chart.Kind == ChartKind.Doughnut);
-                return;
+                return true;
 
             case ChartKind.Radar:
                 Radar(layout, chart, style, plot);
-                return;
+                return true;
 
             case ChartKind.Bubble:
                 Bubbles(layout, chart, style, plot);
-                return;
+                return true;
 
             default:
                 Report("A chart of this kind is not drawn; its space is left blank.", chart.Kind);
-                return;
+                return false;
         }
     }
 

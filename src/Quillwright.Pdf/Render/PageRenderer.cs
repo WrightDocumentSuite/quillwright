@@ -52,6 +52,7 @@ internal sealed class PageRenderer
 
         using var canvas = ContentCanvas.ForPage(page);
         var painter = new ItemPainter(
+            _context,
             canvas,
             page,
             composed,

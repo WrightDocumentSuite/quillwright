@@ -55,9 +55,14 @@ internal sealed partial class ItemPainter
         TextFragment fragment, double x, double baseline, double extraSpace, TagRef? tag, bool marked = true)
     {
         CharacterStyle style = fragment.Style;
-        string text = style.Caps || style.SmallCaps ? fragment.Shown.ToUpperInvariant() : fragment.Shown;
+        string shown = style.Printable(fragment.Shown);
+        string text = style.Caps || style.SmallCaps ? shown.ToUpperInvariant() : shown;
         if (text.Length == 0)
             return;
+
+        _context.Glyphs.Note(style.Font, text);
+        if (style.Losses != TextLoss.None && !string.IsNullOrWhiteSpace(text))
+            Losses.OfText(_context.Diagnostics, style.Losses);
 
         double width = fragment.Width + (extraSpace * fragment.SpaceCount);
         PaintTextBackground(fragment, x, baseline, width);
@@ -77,7 +82,7 @@ internal sealed partial class ItemPainter
         _canvas.TextMatrix(PdfMatrix.Translation(x, y));
 
         if (style.SmallCaps)
-            ShowSmallCaps(fragment.Shown, style);
+            ShowSmallCaps(shown, style);
         else
             Show(text, style, extraSpace);
 

@@ -138,6 +138,23 @@ public sealed class Chart
 
     /// <summary>The series it draws, in order.</summary>
     public IReadOnlyList<ChartSeries> Series { get; init; } = [];
+
+    /// <summary>What the part says about the chart that none of the above carries.</summary>
+    internal ChartLoss Losses { get; init; }
+}
+
+/// <summary>What a chart part states and the model leaves out, for a renderer to say so.</summary>
+[Flags]
+internal enum ChartLoss : byte
+{
+    /// <summary>Nothing.</summary>
+    None = 0,
+
+    /// <summary>Words and lines of its own: data labels, axis titles, trend lines, error bars, a data table.</summary>
+    Details = 1,
+
+    /// <summary>Its look: colours, depth, bars that lie down, or several kinds in one plot.</summary>
+    Style = 2,
 }
 
 /// <summary>

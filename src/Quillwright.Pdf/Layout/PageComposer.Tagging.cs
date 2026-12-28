@@ -20,7 +20,7 @@ internal sealed partial class PageComposer
 
     private TagRef? TagOf(ParagraphBox box)
     {
-        if (!_context.Options.Tagged)
+        if (!Tagging)
             return null;
 
         TagRef? parent = _cellTag;
@@ -33,8 +33,11 @@ internal sealed partial class PageComposer
         return new TagRef(HeadingOf(box.Format) ?? "P", box.Source) { Parent = parent };
     }
 
-    /// <summary>Headers and footers are decoration, not content, so nothing in them is tagged.</summary>
-    private static TagRef? FurnitureTag(ParagraphBox box) => null;
+    /// <summary>
+    /// Whether what is being drawn belongs to the structure tree. Headers, footers and anything
+    /// behind the text are decoration rather than content, so nothing in them is tagged.
+    /// </summary>
+    private bool Tagging => _context.Options.Tagged && !_decorative;
 
     /// <summary>
     /// The element a picture stands as. A reader that cannot see it is shown the description the
@@ -42,7 +45,7 @@ internal sealed partial class PageComposer
     /// say so rather than the picture passing unnoticed.
     /// </summary>
     private TagRef? FigureTag(Picture picture, TagRef? parent) =>
-        _context.Options.Tagged
+        Tagging
             ? new TagRef("Figure", picture) { Parent = parent, AlternateText = picture.Description }
             : null;
 
@@ -51,7 +54,7 @@ internal sealed partial class PageComposer
     /// Reusing the hyperlink model object keeps a link split across lines in one element.
     /// </summary>
     private TagRef? LinkTag(Hyperlink link, TagRef? parent) =>
-        _context.Options.Tagged ? new TagRef("Link", link) { Parent = parent } : null;
+        Tagging ? new TagRef("Link", link) { Parent = parent } : null;
 
     /// <summary>The tag of a heading, or <see langword="null"/> for an ordinary paragraph.</summary>
     /// <remarks>
@@ -91,7 +94,7 @@ internal sealed partial class PageComposer
     /// <summary>The structure element of a table cell, and the row and table it sits in.</summary>
     private TagRef? CellTag(Table table, TableRow row, CellBox cell)
     {
-        if (!_context.Options.Tagged)
+        if (!Tagging)
             return null;
 
         var tableTag = new TagRef("Table", table);

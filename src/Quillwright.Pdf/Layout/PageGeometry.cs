@@ -62,10 +62,10 @@ internal readonly record struct PageGeometry
     /// <summary>Distance from the bottom of the page to the bottom of the footer.</summary>
     public double FooterDistance { get; }
 
-    /// <summary>How tall the tallest header of this section is.</summary>
+    /// <summary>How tall the header of this page is.</summary>
     public double HeaderHeight { get; }
 
-    /// <summary>How tall the tallest footer of this section is.</summary>
+    /// <summary>How tall the footer of this page is.</summary>
     public double FooterHeight { get; }
 
     /// <summary>The left edge of the body.</summary>
@@ -96,40 +96,77 @@ internal readonly record struct PageGeometry
     /// <param name="y">The distance from the top of the page, in points.</param>
     public double ToPdfY(double y) => Height - y;
 
+    /// <summary>The same page with a header and a footer of the given heights on it.</summary>
+    /// <param name="header">How tall the header is.</param>
+    /// <param name="footer">How tall the footer is.</param>
+    public PageGeometry WithFurniture(double header, double footer) => new(
+        Width,
+        Height,
+        MarginTop,
+        MarginRight,
+        MarginBottom,
+        MarginLeft,
+        HeaderDistance,
+        FooterDistance,
+        Math.Max(0, header),
+        Math.Max(0, footer));
+
+    /// <summary>
+    /// The same page with the side margins of another setup, which is what a section that starts in
+    /// the middle of the page brings to it. Everything above and below stays as the page has it.
+    /// </summary>
+    /// <param name="other">The setup to take the sides from.</param>
+    public PageGeometry WithSidesOf(PageGeometry other) => new(
+        Width,
+        Height,
+        MarginTop,
+        other.MarginRight,
+        MarginBottom,
+        other.MarginLeft,
+        HeaderDistance,
+        FooterDistance,
+        HeaderHeight,
+        FooterHeight);
+
+    /// <summary>Whether both are printed on the same paper, turned the same way.</summary>
+    /// <param name="other">The other page.</param>
+    public bool SamePaper(PageGeometry other) =>
+        Math.Abs(Width - other.Width) < 0.5 && Math.Abs(Height - other.Height) < 0.5;
+
+    /// <summary>The same page with neither, which is what the header itself is laid out against.</summary>
+    public PageGeometry WithoutFurniture => WithFurniture(0, 0);
+
     /// <summary>
     /// Reads the geometry of a section. The gutter widens the binding edge, which for a
     /// left-to-right section is the left margin.
     /// </summary>
     /// <param name="properties">The section's page setup.</param>
-    /// <param name="mirrorToRight">
-    /// Whether this page's gutter belongs on the right, which is what a right-to-left section or a
-    /// verso page of a mirrored document asks for.
+    /// <param name="mirrored">
+    /// Whether this is the left-hand page of a document with mirrored margins. Its two side
+    /// margins trade places and the gutter moves with the inner one, because left and right then
+    /// mean inside and outside.
     /// </param>
-    /// <param name="headerHeight">How tall the section's tallest header is.</param>
-    /// <param name="footerHeight">How tall the section's tallest footer is.</param>
-    public static PageGeometry From(
-        SectionProperties properties,
-        bool mirrorToRight = false,
-        double headerHeight = 0,
-        double footerHeight = 0)
+    public static PageGeometry From(SectionProperties properties, bool mirrored = false)
     {
         ArgumentNullException.ThrowIfNull(properties);
 
         PageMargins margins = properties.Margins;
         double gutter = Points(margins.Gutter);
-        bool gutterOnRight = mirrorToRight || properties.RightToLeftGutter;
+        bool gutterOnRight = mirrored != properties.RightToLeftGutter;
+        Length left = mirrored ? margins.Right : margins.Left;
+        Length right = mirrored ? margins.Left : margins.Right;
 
         return new PageGeometry(
             width: Points(properties.PageWidth),
             height: Points(properties.PageHeight),
             marginTop: Points(margins.Top),
-            marginRight: Points(margins.Right) + (gutterOnRight ? gutter : 0),
+            marginRight: Points(right) + (gutterOnRight ? gutter : 0),
             marginBottom: Points(margins.Bottom),
-            marginLeft: Points(margins.Left) + (gutterOnRight ? 0 : gutter),
+            marginLeft: Points(left) + (gutterOnRight ? 0 : gutter),
             headerDistance: Points(margins.Header),
             footerDistance: Points(margins.Footer),
-            headerHeight: Math.Max(0, headerHeight),
-            footerHeight: Math.Max(0, footerHeight));
+            headerHeight: 0,
+            footerHeight: 0);
     }
 
     /// <summary>A length in points, which is the unit the whole layout works in.</summary>

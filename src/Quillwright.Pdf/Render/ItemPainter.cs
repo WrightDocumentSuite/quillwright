@@ -22,6 +22,7 @@ internal sealed partial class ItemPainter
     /// <summary>How far above the baseline a strikethrough sits, as a fraction of the size.</summary>
     private const double StrikeOffset = 0.26;
 
+    private readonly PdfExportContext _context;
     private readonly ContentCanvas _canvas;
     private readonly PdfPage _page;
     private readonly ComposedPage _composed;
@@ -33,6 +34,7 @@ internal sealed partial class ItemPainter
     private readonly ITagSink? _tags;
 
     internal ItemPainter(
+        PdfExportContext context,
         ContentCanvas canvas,
         PdfPage page,
         ComposedPage composed,
@@ -42,6 +44,7 @@ internal sealed partial class ItemPainter
         Action<Inkwright.Annotations.PdfLinkAnnotation, string> destinations,
         ITagSink? tags)
     {
+        _context = context;
         _canvas = canvas;
         _page = page;
         _composed = composed;
@@ -320,6 +323,8 @@ internal sealed partial class ItemPainter
     {
         if (width <= 0 || height <= 0 || _images.Embed(picture.Image) is not { } image)
             return;
+
+        Losses.OfDrawing(_context.Diagnostics, _context.LossesOf(picture));
 
         int mcid = BeginTag(tag);
         _canvas.DrawImage(image, PdfRectangle.FromSize(x, _geometry.ToPdfY(top + height), width, height));

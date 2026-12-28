@@ -40,19 +40,35 @@ public sealed class TextBox : BlockContainer
 /// copies hold the same words. When they arrive identical they are written back identical, so
 /// editing the text does not leave the fallback saying something else.
 /// </para>
+/// <para>
+/// A group of shapes is one shape here, because it is one element in the text, and every text box
+/// in it is an entry of <see cref="TextBoxes"/>.
+/// </para>
 /// </remarks>
 public sealed class Shape : InlineObject
 {
     private static int _generatedDrawingId;
 
+    /// <summary>Which text box goes after each fragment but the last.</summary>
+    private readonly int[] _slots;
+
+    private readonly TextBox[] _textBoxes;
+
     internal override InlineObject Copy()
     {
-        var content = new TextBox();
-        content.Blocks.AddRange(Content.Blocks.Select(static block => block.Clone()));
-        return WithContent(content);
+        var copies = new TextBox[_textBoxes.Length];
+        for (int i = 0; i < copies.Length; i++)
+        {
+            copies[i] = new TextBox();
+            copies[i].Blocks.AddRange(_textBoxes[i].Blocks.Select(static block => block.Clone()));
+        }
+
+        return WithContent(copies);
     }
 
-    internal Shape WithContent(TextBox content) => new([.. Fragments], content)
+    /// <summary>The same shape round other words.</summary>
+    /// <param name="content">One text box for each of <see cref="TextBoxes"/>, in the same order.</param>
+    internal Shape WithContent(IReadOnlyList<TextBox> content) => new([.. Fragments], content, _slots)
     {
         Width = Width,
         Height = Height,
@@ -66,6 +82,7 @@ public sealed class Shape : InlineObject
         InsetBottom = InsetBottom,
         Outline = Outline,
         IsLine = IsLine,
+        Parts = Parts,
     };
 
     /// <summary>Creates a shape around content that has already been read.</summary>
@@ -76,15 +93,33 @@ public sealed class Shape : InlineObject
     /// </param>
     /// <param name="content">The content of the shape.</param>
     public Shape(IReadOnlyList<string> fragments, TextBox content)
+        : this(fragments, [content], slots: null)
+    {
+    }
+
+    /// <summary>Creates a shape round several text boxes.</summary>
+    /// <param name="fragments">The verbatim markup, cut at the places the content goes.</param>
+    /// <param name="content">The text boxes, in the order the markup states them.</param>
+    /// <param name="slots">
+    /// Which of them goes after each fragment but the last, or <see langword="null"/> when there is
+    /// only one to choose from. The same box fills two places when the markup states it twice.
+    /// </param>
+    internal Shape(IReadOnlyList<string> fragments, IReadOnlyList<TextBox> content, int[]? slots)
     {
         ArgumentNullException.ThrowIfNull(fragments);
-        ArgumentNullException.ThrowIfNull(content);
         if (fragments.Count < 1)
             throw new ArgumentException("A shape needs preserved markup.", nameof(fragments));
+        if (content.Count < 1)
+            throw new ArgumentException("A shape needs a text box, though it may be empty.", nameof(content));
 
         Fragments = fragments;
-        Content = content;
-        content.Owner = this;
+        _textBoxes = [.. content];
+        _slots = slots ?? new int[fragments.Count - 1];
+        foreach (TextBox box in _textBoxes)
+        {
+            ArgumentNullException.ThrowIfNull(box, nameof(content));
+            box.Owner = this;
+        }
     }
 
     /// <summary>Creates an editable floating text box at an explicit page position.</summary>
@@ -184,8 +219,44 @@ public sealed class Shape : InlineObject
     /// <summary>The verbatim markup around the content.</summary>
     public IReadOnlyList<string> Fragments { get; }
 
-    /// <summary>The words inside the shape.</summary>
-    public TextBox Content { get; }
+    /// <summary>The words inside the shape; the first text box when it is a group of them.</summary>
+    public TextBox Content => _textBoxes[0];
+
+    /// <summary>
+    /// Every text box the shape holds, in the order the markup states them: one for an ordinary
+    /// shape, and one for each member of a group that has words in it.
+    /// </summary>
+    public IReadOnlyList<TextBox> TextBoxes => _textBoxes;
+
+    /// <summary>The text box whose content follows a fragment of the markup.</summary>
+    /// <param name="fragment">The fragment, which must not be the last.</param>
+    internal TextBox ContentAfter(int fragment) => _textBoxes[_slots[fragment]];
+
+    /// <summary>What the shape draws: itself, or every member of the group it is.</summary>
+    internal IReadOnlyList<ShapePart> Parts
+    {
+        get => field ??= [Whole(default)];
+        init;
+    }
+
+    /// <summary>The one part of a shape that is not a group, as its properties describe it.</summary>
+    /// <param name="read">What else the markup said about it.</param>
+    internal ShapePart Whole(ShapePart? read) => (read ?? new ShapePart()) with
+    {
+        X = Primitives.Length.Zero,
+        Y = Primitives.Length.Zero,
+        Width = Width,
+        Height = Height,
+        Fill = Fill,
+        Outline = Outline,
+        IsLine = IsLine,
+        Direction = Direction,
+        InsetLeft = InsetLeft,
+        InsetTop = InsetTop,
+        InsetRight = InsetRight,
+        InsetBottom = InsetBottom,
+        Box = IsLine ? -1 : 0,
+    };
 
     /// <summary>How wide the shape is drawn, or zero when its markup does not say.</summary>
     public Primitives.Length Width { get; internal init; }
@@ -230,5 +301,7 @@ public sealed class Shape : InlineObject
     internal Paragraph? Host { get; set; }
 
     /// <inheritdoc />
-    public override string? GetText() => Content.GetText();
+    public override string? GetText() => _textBoxes.Length == 1
+        ? Content.GetText()
+        : string.Join('\n', _textBoxes.Select(static box => box.GetText()).Where(static text => text.Length > 0));
 }

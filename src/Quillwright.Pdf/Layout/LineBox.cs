@@ -6,7 +6,10 @@ namespace Quillwright.Pdf.Layout;
 /// </summary>
 internal sealed class LineBox
 {
-    /// <summary>The fragments of the line, in reading order.</summary>
+    /// <summary>
+    /// The fragments of the line from left to right, which in a right-to-left line puts the end of
+    /// the text first.
+    /// </summary>
     public List<InlineFragment> Fragments { get; } = [];
 
     /// <summary>How far the tallest fragment reaches above the baseline.</summary>
@@ -29,6 +32,9 @@ internal sealed class LineBox
 
     /// <summary>How much of the text area the line may use.</summary>
     public double AvailableWidth { get; set; }
+
+    /// <summary>Whether the line reads from the right, so that its text ends at its left.</summary>
+    public bool RightToLeft { get; set; }
 
     /// <summary>
     /// Empty room above the line, put there by a float the line had to move below. It belongs to
@@ -96,12 +102,13 @@ internal sealed class LineBox
         get
         {
             int count = 0;
-            for (int i = Fragments.Count - 1; i >= 0; i--)
+            for (int back = 1; back <= Fragments.Count; back++)
             {
-                if (Fragments[i] is CommentFragment)
+                InlineFragment fragment = RightToLeft ? Fragments[back - 1] : Fragments[^back];
+                if (fragment is CommentFragment or TabFragment { IsBar: true })
                     continue;
 
-                if (Fragments[i] is not TextFragment text)
+                if (fragment is not TextFragment text)
                     break;
 
                 string content = text.Text;

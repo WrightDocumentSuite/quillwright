@@ -6,6 +6,50 @@ Notable changes to Quillwright are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+### Added
+
+- `Shape.TextBoxes` lists every text box of a group of shapes. `Content` is the first of them.
+- `DocumentSettings.MirrorMargins`, which PDF export honours on even pages.
+- PDF export places positional tabs (`w:ptab`), draws the members of a group of shapes, and stands
+  the words of a text box at its top, in its middle or at its foot.
+- PDF export reports everything it reads and does not draw, each under a stable `Subject`: page
+  borders, line numbers, frames, drop caps, rotated and cropped drawings, chart labels, characters
+  the font has no glyph for, and others. The [table](docs/pdf-export.md#what-the-diagnostics-say)
+  lists them all.
+
+### Changed
+
+- **Strict exports may refuse documents that passed before**, because losses that went unreported
+  are now warnings. `PdfExportRefusal.Omissions` stops only on ink missing from the page.
+- `RunFormat.Merge` treats a font name and a theme font as one property for each slot: the layer
+  above that states either replaces both, as in Word.
+- `Chart.Title` no longer returns the title of an axis when the chart has none.
+
+### Fixed
+
+- **A section starts the way its own properties say.** Since 0.2.3 the `w:type` of a section was
+  applied to the one after it, on loading and on saving. `Sections.Add(SectionStart.Continuous)`
+  opened a new page in Word, and saving a loaded document lost the start of its last section.
+  The files keep the mistake: ones created by those versions have every start one section too
+  early, and ones they loaded and saved lack the last. Create them again, or set
+  `Section.Properties.Start` and save.
+- In PDF export, a continuous section keeps the header and the number of the page it shares, uses
+  its own side margins there, and opens a page when its paper differs. Pages left empty before an
+  odd or even section have no header.
+- Headers, footers and notes are laid out in PDF by the steps of the body. Floating pictures and
+  text boxes, links, content controls, and the borders and shading of paragraphs used to be missing
+  from headers and footers without a warning. Text now flows round what floats in a header, and
+  first-page and even-page headers follow Word's rules on inheritance.
+- Text boxes of one group that hold the same words are edited one by one instead of together.
+- U+FFFE and U+FFFF, and control characters in the author of a revision, no longer produce XML that
+  Word cannot open.
+- PDF export takes theme fonts from the document's own theme, computes page fields that have no
+  saved result, and draws non-breaking hyphens, letters typed in a symbol font such as Wingdings,
+  and shading percentages.
+- Lines of right-to-left paragraphs are mirrored in PDF together with their tab stops and indents.
+
 ## [0.3.1] - 2026-12-23
 
 ### Changed
@@ -175,7 +219,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.6...v0.3.0
 [0.2.6]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.2.5...v0.2.6

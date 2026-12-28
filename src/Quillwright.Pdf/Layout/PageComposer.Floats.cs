@@ -14,6 +14,19 @@ namespace Quillwright.Pdf.Layout;
 /// </remarks>
 internal sealed partial class PageComposer
 {
+    /// <summary>What the text round a float that is about to be drawn does about it.</summary>
+    private enum Room
+    {
+        /// <summary>The text has not been placed yet, and will keep out of it.</summary>
+        Claimed,
+
+        /// <summary>The text was laid out round it already.</summary>
+        Left,
+
+        /// <summary>The text takes no notice, which is said when it was asked to.</summary>
+        Ignored,
+    }
+
     /// <summary>What the text on the current page has to keep out of, in page coordinates.</summary>
     private readonly List<WrapObstacle> _wrapObstacles = [];
 
@@ -21,11 +34,8 @@ internal sealed partial class PageComposer
     /// <param name="box">The paragraph whose floats these are.</param>
     /// <param name="left">The left edge of the column the paragraph sits in.</param>
     /// <param name="top">Where the paragraph starts, in points down from the top of the page.</param>
-    /// <param name="wrap">
-    /// Whether the text after this point has to flow round them. Floats anchored inside table
-    /// cells are drawn but not flowed round, which is said in the documentation.
-    /// </param>
-    private void PlaceFloats(ParagraphBox box, double left, double top, bool wrap = true)
+    /// <param name="room">What the text round them does about them.</param>
+    private void PlaceFloats(ParagraphBox box, double left, double top, Room room = Room.Claimed)
     {
         foreach (Picture picture in box.Floats)
         {
@@ -46,13 +56,43 @@ internal sealed partial class PageComposer
             };
 
             // A picture behind the text is drawn with the furniture, which goes down first.
-            if (anchor.BehindText)
+            if (GoesBehind(anchor))
                 Current.Furniture.Add(item);
             else
                 Current.Items.Add(item);
 
-            if (wrap && ObstacleFor(anchor, width, height, left, top) is { } obstacle)
-                _wrapObstacles.Add(obstacle);
+            MakeRoom(room, anchor, width, height, left, top);
+        }
+    }
+
+    /// <summary>Makes a float an obstacle to the text, or says that the text will run into it.</summary>
+    private void MakeRoom(Room room, PictureAnchor anchor, double width, double height, double left, double top)
+    {
+        if (room == Room.Ignored)
+            Losses.OfUnwrapped(_context.Diagnostics, anchor.Wrapping);
+        else if (room == Room.Claimed && ObstacleFor(anchor, width, height, left, top) is { } obstacle)
+            _wrapObstacles.Add(obstacle);
+    }
+
+    /// <summary>
+    /// Whether a float goes under the text. One anchored inside a text box stays with the box:
+    /// sent under the page it would disappear behind the box's own fill.
+    /// </summary>
+    private bool GoesBehind(PictureAnchor anchor) => anchor.BehindText && _boxDepth == 0;
+
+    /// <summary>Adds what a paragraph's floats keep the text out of, once it is known where it stands.</summary>
+    private void AddObstacles(ParagraphBox box, double left, double top, List<WrapObstacle> obstacles)
+    {
+        foreach (Picture picture in box.Floats)
+            Add(picture.Anchor, picture.Width.Points, picture.Height.Points);
+
+        foreach (Shape shape in box.FloatingShapes)
+            Add(shape.Anchor, shape.Width.Points, shape.Height.Points);
+
+        void Add(PictureAnchor? anchor, double width, double height)
+        {
+            if (ObstacleFor(anchor ?? new PictureAnchor(), width, height, left, top) is { } obstacle)
+                obstacles.Add(obstacle);
         }
     }
 
@@ -142,40 +182,31 @@ internal sealed partial class PageComposer
 
     /// <summary>
     /// The shape a paragraph starting at <paramref name="top"/> flows into: the obstacles already
-    /// on the page, plus the paragraph's own floats where they will land once it is placed here.
+    /// standing, plus the paragraph's own floats where they will land once it is placed here.
     /// Nothing overlapping means no shape, and the paragraph keeps its plain measurement.
     /// </summary>
-    private FlowShape? ShapeFor(ParagraphBox box, double top)
+    private FlowShape? ShapeFor(
+        ParagraphBox box, double left, double width, double top, List<WrapObstacle> standing)
     {
-        if (_wrapObstacles.Count == 0 && box.Floats.Count == 0 && box.FloatingShapes.Count == 0)
+        if (standing.Count == 0 && box.Floats.Count == 0 && box.FloatingShapes.Count == 0)
             return null;
 
-        List<WrapObstacle> all = [.. _wrapObstacles];
-        foreach (Picture picture in box.Floats)
-        {
-            PictureAnchor anchor = picture.Anchor ?? new PictureAnchor();
-            if (ObstacleFor(anchor, picture.Width.Points, picture.Height.Points, CurrentLeft, top) is { } obstacle)
-                all.Add(obstacle);
-        }
-
-        foreach (Shape shape in box.FloatingShapes)
-        {
-            PictureAnchor anchor = shape.Anchor ?? new PictureAnchor();
-            if (ObstacleFor(anchor, shape.Width.Points, shape.Height.Points, CurrentLeft, top) is { } obstacle)
-                all.Add(obstacle);
-        }
-
-        return FlowShape.For(all, CurrentLeft, CurrentWidth, top);
+        List<WrapObstacle> all = [.. standing];
+        AddObstacles(box, left, top, all);
+        return FlowShape.For(all, left, width, top);
     }
+
+    /// <summary>The page a float is placed against, which for a header leaves the header itself out.</summary>
+    private PageGeometry FloatPage => _frame?.Page ?? Current.Geometry;
 
     private double Horizontal(PictureAnchor anchor, double left, double width)
     {
-        PageGeometry geometry = Current.Geometry;
+        PageGeometry geometry = FloatPage;
         (double origin, double extent) = anchor.HorizontalFrom switch
         {
             AnchorOrigin.Page => (0d, geometry.Width),
             AnchorOrigin.Character => (left, geometry.ContentRight - left),
-            AnchorOrigin.Column => (left, CurrentWidth),
+            AnchorOrigin.Column => (left, _frame?.Width ?? CurrentWidth),
             _ => (geometry.ContentLeft, geometry.ContentWidth),
         };
 
@@ -184,7 +215,7 @@ internal sealed partial class PageComposer
 
     private double Vertical(PictureAnchor anchor, double top, double height)
     {
-        PageGeometry geometry = Current.Geometry;
+        PageGeometry geometry = FloatPage;
         (double origin, double extent) = anchor.VerticalFrom switch
         {
             AnchorOrigin.Page => (0d, geometry.Height),

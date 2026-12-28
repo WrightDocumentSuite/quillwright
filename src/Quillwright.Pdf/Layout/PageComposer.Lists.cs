@@ -6,7 +6,8 @@ namespace Quillwright.Pdf.Layout;
 /// <summary>List markers.</summary>
 internal sealed partial class PageComposer
 {
-    private readonly NumberingCounter _numbering;
+    /// <summary>What numbers the lists of the text being laid out; a header or a footer has its own.</summary>
+    private NumberingCounter _numbering;
 
     /// <summary>
     /// The marker a list paragraph opens with, as content for the line breaker to place: the

@@ -35,6 +35,10 @@ internal sealed class Hyphenator
         if (!source.Settings.AutoHyphenation)
             return null;
 
+        // Without patterns nothing is hyphenated, and there is nothing for the limits to limit.
+        if (options.HyphenationPatterns.Count > 0)
+            Losses.OfHyphenation(diagnostics, source.Settings);
+
         return new Hyphenator(options, diagnostics, source.Settings.DoNotHyphenateCaps, options.Language);
     }
 

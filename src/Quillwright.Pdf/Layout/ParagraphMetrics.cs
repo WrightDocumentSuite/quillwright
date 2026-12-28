@@ -11,6 +11,12 @@ internal sealed class ParagraphMetrics
     /// <summary>How wide the container is, before indents.</summary>
     public required double ContainerWidth { get; init; }
 
+    /// <summary>
+    /// Whether the leading edge is the right one. Everything here is measured from the leading edge
+    /// whichever side it is on, and <see cref="LeftOf"/> turns that into a place on the page.
+    /// </summary>
+    public bool RightToLeft { get; init; }
+
     /// <summary>The indent from the container's leading edge.</summary>
     public double IndentLeft { get; init; }
 
@@ -39,6 +45,10 @@ internal sealed class ParagraphMetrics
     /// <param name="lineIndex">The line's position in the paragraph, counted from zero.</param>
     public double IndentOf(int lineIndex) =>
         lineIndex == 0 ? Math.Max(0, IndentLeft + FirstLineIndent) : IndentLeft;
+
+    /// <summary>Where a line starts on the page, measured from the container's left edge.</summary>
+    /// <param name="lineIndex">The line's position in the paragraph, counted from zero.</param>
+    public double LeftOf(int lineIndex) => RightToLeft ? IndentRight : IndentOf(lineIndex);
 
     /// <summary>How wide a line may be.</summary>
     /// <param name="lineIndex">The line's position in the paragraph, counted from zero.</param>

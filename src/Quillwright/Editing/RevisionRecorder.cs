@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Text;
 using Quillwright.Formats;
 using Quillwright.Model;
@@ -296,7 +295,7 @@ internal static class RevisionRecorder
     {
         var builder = new StringBuilder(64);
         builder.Append(" w:id=\"").Append((id ?? tracking.NextId()).ToString(CultureInfo.InvariantCulture)).Append('"');
-        builder.Append(" w:author=\"").Append(SecurityElement.Escape(tracking.Author)).Append('"');
+        builder.Append(" w:author=\"").Append(Utf8XmlWriter.EscapeAttribute(tracking.Author)).Append('"');
         if (tracking.Date is { } date)
         {
             builder.Append(" w:date=\"")

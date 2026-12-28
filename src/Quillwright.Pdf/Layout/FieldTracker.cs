@@ -12,9 +12,21 @@ namespace Quillwright.Pdf.Layout;
 /// the producer cached, and an end mark — and only the result prints. Fields nest, so the state is
 /// a stack; and a field the exporter computes itself, such as a page number, suppresses the cached
 /// result so the two do not both appear.
+/// <para>
+/// A field inside another's instruction is an argument and never prints, whatever it computes: the
+/// page number in <c>IF { PAGE } = 1</c> is compared, not shown. And a producer may leave the
+/// separator and the result out altogether, which is how many generators write a page number; Word
+/// computes such a field all the same.
+/// </para>
 /// </remarks>
 internal sealed class FieldTracker
 {
+    /// <summary>Fields that leave nothing on the page, so an absent result is not a loss.</summary>
+    private static readonly HashSet<string> Silent = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ADVANCE", "ASK", "HYPERLINK", "NEXT", "NEXTIF", "PRIVATE", "RD", "SET", "SKIPIF", "TA", "TC", "XE",
+    };
+
     private readonly Stack<State> _open = new();
     private readonly bool _compute;
 
@@ -26,7 +38,13 @@ internal sealed class FieldTracker
     public FieldTracker(bool compute = true) => _compute = compute;
 
     /// <summary>Whether the characters at the current position print.</summary>
-    public bool Prints => _open.Count == 0 || (_open.Peek().InResult && !_open.Peek().Suppressed);
+    public bool Prints => _open.Count == 0 || _open.Peek().Prints;
+
+    /// <summary>
+    /// The keyword of the field that just ended without a result although Word prints one for it,
+    /// or <see langword="null"/>. Read it straight after <see cref="Boundary"/>.
+    /// </summary>
+    public string? Missing { get; private set; }
 
     /// <summary>Notes a field boundary and reports the field that just became computable.</summary>
     /// <param name="boundary">The boundary met.</param>
@@ -37,10 +55,12 @@ internal sealed class FieldTracker
     /// </returns>
     public PageField? Boundary(FieldCharKind boundary, bool locked = false)
     {
+        Missing = null;
+
         switch (boundary)
         {
             case FieldCharKind.Begin:
-                _open.Push(new State { Locked = locked });
+                _open.Push(new State { Locked = locked, Enclosed = !Prints });
                 return null;
 
             case FieldCharKind.Separate when _open.Count > 0:
@@ -48,16 +68,29 @@ internal sealed class FieldTracker
                     State state = _open.Peek();
                     state.InResult = true;
 
-                    if (!_compute || state.Locked || Parse(state.Instruction.ToString()) is not { } field)
+                    if (!_compute || state.Locked || state.Enclosed ||
+                        Parse(state.Instruction.ToString()) is not { } field)
+                    {
                         return null;
+                    }
 
                     state.Suppressed = true;
                     return field;
                 }
 
             case FieldCharKind.End when _open.Count > 0:
-                _open.Pop();
-                return null;
+                {
+                    State state = _open.Pop();
+                    if (state.InResult || state.Enclosed)
+                        return null;
+
+                    string instruction = state.Instruction.ToString();
+                    if (_compute && !state.Locked && Parse(instruction) is { } field)
+                        return field;
+
+                    Missing = Unprinted(instruction);
+                    return null;
+                }
 
             default:
                 return null;
@@ -130,6 +163,19 @@ internal sealed class FieldTracker
     }
 
     /// <summary>
+    /// The keyword of a field that carries no result although Word prints one, or
+    /// <see langword="null"/> when nothing is lost by printing nothing.
+    /// </summary>
+    /// <param name="instruction">The instruction of a field without a result.</param>
+    public static string? Unprinted(string? instruction)
+    {
+        ReadOnlySpan<char> text = instruction.AsSpan().Trim();
+        int end = text.IndexOfAny(' ', '\t', '\\');
+        string keyword = (end < 0 ? text : text[..end]).ToString();
+        return keyword.Length == 0 || Silent.Contains(keyword) ? null : keyword.ToUpperInvariant();
+    }
+
+    /// <summary>
     /// The numbering scheme named by a general formatting switch (<c>\*</c>). The case of the
     /// keyword is the value, not decoration: <c>roman</c> counts in lower case and <c>ROMAN</c> in
     /// upper. Anything the switch does not name prints as digits.
@@ -180,6 +226,11 @@ internal sealed class FieldTracker
 
         public bool Locked { get; init; }
 
+        /// <summary>Whether the field stands where nothing prints, such as another's instruction.</summary>
+        public bool Enclosed { get; init; }
+
         public bool Suppressed { get; set; }
+
+        public bool Prints => InResult && !Suppressed && !Enclosed;
     }
 }

@@ -156,7 +156,9 @@ if (picture.Anchor is { } anchor)
 ```
 
 A shape with words in it — a text box, a callout — is a `Shape` whose `Content` is an ordinary
-container. The shape around those words is kept as the bytes it arrived as, and what can be read
+container. A group of shapes is one `Shape`, because it is one element in the text, and every box in
+it is an entry of `TextBoxes`; `Content` is the first of them. Search, replace and text extraction
+visit them all. The shape around those words is kept as the bytes it arrived as, and what can be read
 off those bytes is offered as properties: `Width`, `Height`, `IsInline`, `Anchor`, `Fill` and
 `Outline`. They have no setters on purpose. They are a reading of the markup rather than a second
 copy of it, so a renderer can draw the shape where it belongs while the bytes written back stay

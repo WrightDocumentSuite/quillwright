@@ -7,42 +7,35 @@ namespace Quillwright.Pdf.Layout;
 /// Headers and footers: which one a page gets, how much room it takes and where it is drawn.
 /// </summary>
 /// <remarks>
-/// They are laid out after the body rather than with it, because a header usually prints the page
+/// They are drawn after the body rather than with it, because a header usually prints the page
 /// number and the page number is the one thing the body cannot know until it has finished
-/// falling into pages. What the body does need in advance is how tall they are, which is measured
-/// once per section before its first page opens.
+/// falling into pages. What the body does need in advance is how tall they are and what in them
+/// the text has to flow round, so each is laid out once as its page opens and again when it is drawn.
 /// </remarks>
 internal sealed partial class PageComposer
 {
-    private readonly Dictionary<Section, (double Header, double Footer)> _furniture = [];
+    private readonly Dictionary<(HeaderFooter Container, PageGeometry Page), FurnitureStack> _furniture = [];
 
-    /// <summary>How much room the tallest header and footer of a section take.</summary>
-    private (double Header, double Footer) FurnitureHeights(Section section)
-    {
-        if (_furniture.TryGetValue(section, out (double Header, double Footer) cached))
-            return cached;
+    /// <summary>
+    /// What a header or a footer measures itself against while it is being laid out: the page
+    /// without its furniture, and the full width between the margins however many columns the body
+    /// has. <see langword="null"/> while the body is being laid out.
+    /// </summary>
+    private (PageGeometry Page, double Width)? _frame;
 
-        double width = PageGeometry.From(section.Properties).ContentWidth;
-        double header = 0;
-        double footer = 0;
+    /// <summary>
+    /// Set while something is drawn that is not part of the document's own reading order. Nothing
+    /// drawn then is tagged, and no comment is anchored to it.
+    /// </summary>
+    private bool _decorative;
 
-        foreach (HeaderFooterKind kind in (ReadOnlySpan<HeaderFooterKind>)
-            [HeaderFooterKind.Default, HeaderFooterKind.First, HeaderFooterKind.Even])
-        {
-            if (Slot(section, kind, footer: false) is { } top)
-                header = Math.Max(header, HeightOf(top, width));
-
-            if (Slot(section, kind, footer: true) is { } bottom)
-                footer = Math.Max(footer, HeightOf(bottom, width));
-        }
-
-        _furniture[section] = (header, footer);
-        return (header, footer);
-    }
+    /// <summary>A header or a footer laid out: its blocks, its height and what the text keeps out of.</summary>
+    private sealed record FurnitureStack(List<PlacedBlock> Blocks, double Height, List<WrapObstacle> Obstacles);
 
     /// <summary>
     /// The header or footer a section uses for a slot, following "link to previous" back through
-    /// the sections before it when this one defines nothing.
+    /// the sections before it. Each slot is linked by itself: a section that brings only its own
+    /// ordinary header still opens with the first-page header of the section before.
     /// </summary>
     private HeaderFooter? Slot(Section section, HeaderFooterKind kind, bool footer)
     {
@@ -62,180 +55,181 @@ internal sealed partial class PageComposer
             HeaderFooterSlots slots = footer ? sections[i].Footers : sections[i].Headers;
             if (slots[kind] is { } defined)
                 return defined;
-
-            // A section that defines the default slot has spoken; it does not inherit the rest.
-            if (slots.Default is not null)
-                return null;
         }
 
         return null;
     }
 
-    /// <summary>Which slot a page uses, given what the section and the document turned on.</summary>
-    private HeaderFooter? For(ComposedPage page, bool footer)
+    /// <summary>
+    /// The header or footer a page uses. A page that asks for a first or an even one nobody
+    /// defined has none at all; it does not fall back to the ordinary one.
+    /// </summary>
+    private HeaderFooter? FurnitureOf(Section section, int number, bool sectionStart, bool footer)
     {
-        Section section = page.Section;
-
-        if (section.Properties.DifferentFirstPage && page.IsSectionStart)
+        if (section.Properties.DifferentFirstPage && sectionStart)
             return Slot(section, HeaderFooterKind.First, footer);
 
-        if (_context.Source.Settings.EvenAndOddHeaders && page.Number % 2 == 0)
+        if (_context.Source.Settings.EvenAndOddHeaders && number % 2 == 0)
             return Slot(section, HeaderFooterKind.Even, footer);
 
         return Slot(section, HeaderFooterKind.Default, footer);
     }
 
-    private double HeightOf(HeaderFooter container, double width)
+    /// <summary>
+    /// Lays a header or a footer out to learn how much room it takes. The pages of a section share
+    /// the answer, since the number a page prints does not change how tall its header is.
+    /// </summary>
+    private FurnitureStack? MeasureFurniture(HeaderFooter? container, PageGeometry page)
     {
-        double total = 0;
-        foreach (BlockBox block in MeasureContainer(container, width))
-            total += block.TotalHeight;
+        if (container is null)
+            return null;
 
-        return total;
+        if (_furniture.TryGetValue((container, page), out FurnitureStack? cached))
+            return cached;
+
+        FurnitureStack stack = LayOut(container, page);
+        _furniture[(container, page)] = stack;
+        return stack;
     }
 
-    /// <summary>Lays out the blocks of a header or a footer, without disturbing the body's counters.</summary>
-    private List<BlockBox> MeasureContainer(HeaderFooter container, double width)
+    /// <summary>Lays a header out from its distance to the top of the page, or a footer up from the bottom.</summary>
+    private FurnitureStack LayOut(HeaderFooter container, PageGeometry page)
     {
-        bool wasRehearsing = _rehearsing;
-        _rehearsing = true;
+        (PageGeometry, double)? outerFrame = _frame;
+        NumberingCounter outerNumbering = _numbering;
+        _frame = (page, page.ContentWidth);
 
         try
         {
-            return MeasureBlocks(container.Blocks, width);
+            if (!container.IsFooter)
+                return Stack(container, page, page.HeaderDistance);
+
+            // A footer stands on its bottom edge, so where it starts depends on how tall it is, and
+            // how tall it is depends on where it starts only when text in it flows round something.
+            double bottom = page.Height - page.FooterDistance;
+            FurnitureStack stack = Stack(container, page, bottom);
+            if (stack.Obstacles.Count == 0)
+                return Raise(stack);
+
+            const int MostRounds = 3;
+            for (int round = 0; round < MostRounds; round++)
+            {
+                double height = stack.Height;
+                stack = Stack(container, page, bottom - height);
+                if (Math.Abs(stack.Height - height) < 0.01)
+                    break;
+            }
+
+            return stack;
         }
         finally
         {
-            _rehearsing = wasRehearsing;
+            _frame = outerFrame;
+            _numbering = outerNumbering;
         }
-    }
 
-    /// <summary>Lays out a run of blocks against a width, without placing any of them.</summary>
-    private List<BlockBox> MeasureBlocks(IEnumerable<Block> blocks, double width)
-    {
-        List<BlockBox> boxes = [];
-
-        foreach (Block block in blocks)
+        static FurnitureStack Raise(FurnitureStack stack) => stack with
         {
-            switch (block)
-            {
-                case Paragraph paragraph:
-                    boxes.Add(_layouter.Layout(paragraph, width));
-                    break;
-
-                case Table table:
-                    boxes.Add(_tables.Measure(table, width));
-                    break;
-
-                default:
-                    break;
-            }
-        }
-
-        return boxes;
+            Blocks = [.. stack.Blocks.Select(placed => placed with { Top = placed.Top - stack.Height })],
+        };
     }
 
-    /// <summary>Draws the header and the footer of every page, now that the numbers are known.</summary>
+    /// <summary>
+    /// Stacks the blocks of a header or a footer from a given point down, its text flowing round
+    /// what floats in it. Its lists count by themselves and start again on every page: they
+    /// neither continue the body's nor move them on.
+    /// </summary>
+    private FurnitureStack Stack(HeaderFooter container, PageGeometry page, double top)
+    {
+        _numbering = new NumberingCounter(_context.Source.Numbering);
+
+        double left = page.ContentLeft;
+        double width = page.ContentWidth;
+        List<PlacedBlock> placed = [];
+        List<WrapObstacle> obstacles = [];
+        BlockBox? previous = null;
+        double y = top;
+
+        foreach (BlockBox measured in MeasureBlocks(container.Blocks, width))
+        {
+            BlockBox box = measured;
+            y += Gap(previous, box);
+
+            if (box is ParagraphBox paragraph)
+            {
+                if (ShapeFor(paragraph, left, width, y, obstacles) is { } shape)
+                    box = paragraph = _layouter.Layout(paragraph.Source, width, shape, paragraph);
+
+                AddObstacles(paragraph, left, y, obstacles);
+            }
+
+            placed.Add(new PlacedBlock(box, y));
+            y += box.ContentHeight;
+            previous = box;
+        }
+
+        y += previous?.SpacingAfter ?? 0;
+        return new FurnitureStack(placed, y - top, obstacles);
+    }
+
+    /// <summary>
+    /// Draws the header and the footer of every page, now that the numbers are known. They form a
+    /// layer of their own under the body, and under whatever the body puts behind its text as well.
+    /// </summary>
     private void FinishPages()
     {
         foreach (ComposedPage page in _pages)
         {
+            if (page.IsBlank)
+                continue;
+
             _page = page;
-            PageGeometry geometry = page.Geometry;
 
-            if (For(page, footer: false) is { } header)
-                Draw(page, header, geometry.HeaderDistance, geometry.ContentLeft, geometry.ContentWidth);
+            List<PageItem> behindBody = [.. page.Furniture];
+            page.Furniture.Clear();
+            int before = page.Items.Count;
 
-            if (For(page, footer: true) is { } footer)
-            {
-                List<BlockBox> blocks = MeasureContainer(footer, geometry.ContentWidth);
-                double height = blocks.Sum(static block => block.TotalHeight);
-                double top = geometry.Height - geometry.FooterDistance - height;
-                Draw(page, blocks, top, geometry.ContentLeft);
-            }
+            DrawFurniture(page, footer: false);
+            DrawFurniture(page, footer: true);
+
+            MoveToFurniture(before);
+            page.Furniture.AddRange(behindBody);
         }
     }
 
-    private void Draw(ComposedPage page, HeaderFooter container, double top, double left, double width) =>
-        Draw(page, MeasureContainer(container, width), top, left);
-
-    private void Draw(ComposedPage page, List<BlockBox> blocks, double top, double left) =>
-        Stack(page, blocks, top, left, furniture: true);
-
-    /// <summary>
-    /// Draws blocks in the body rather than in the furniture, one after another from a given
-    /// point. Nothing here breaks across pages: the caller has already found the room.
-    /// </summary>
-    private double DrawBlocks(List<BlockBox> blocks, double left, double top) =>
-        Stack(Current, blocks, top, left, furniture: false);
-
-    private double Stack(ComposedPage page, List<BlockBox> blocks, double top, double left, bool furniture)
+    private void DrawFurniture(ComposedPage page, bool footer)
     {
-        List<PageItem> target = furniture ? page.Furniture : page.Items;
-        double y = top;
+        if (FurnitureOf(page.Section, page.Number, page.IsSectionStart, footer) is not { } container)
+            return;
 
-        foreach (BlockBox block in blocks)
+        PageGeometry bare = page.Geometry.WithoutFurniture;
+        FurnitureStack stack = LayOut(container, bare);
+        bool outer = _decorative;
+        NumberingCounter outerNumbering = _numbering;
+        _decorative = true;
+        _frame = (bare, bare.ContentWidth);
+        _numbering = new NumberingCounter(_context.Source.Numbering);
+
+        try
         {
-            y += block.SpacingBefore;
-
-            if (block is TableBox table)
-            {
-                y = DrawStandaloneTable(page, table, left, y, furniture);
-                continue;
-            }
-
-            if (block is not ParagraphBox paragraph)
-                continue;
-
-            foreach (LineBox line in paragraph.Lines)
-            {
-                target.Add(new TextLineItem
-                {
-                    Line = line,
-                    X = left + line.IndentLeft,
-                    Y = y,
-                    Tag = furniture ? FurnitureTag(paragraph) : TagOf(paragraph),
-                });
-
-                DrawInlineShapes(line, left + line.IndentLeft, y, furniture);
-                y += line.Height;
-            }
-
-            y += block.SpacingAfter;
+            foreach (PlacedBlock block in stack.Blocks)
+                DrawBlock(block, bare.ContentLeft);
         }
-
-        return y;
+        finally
+        {
+            _decorative = outer;
+            _frame = null;
+            _numbering = outerNumbering;
+        }
     }
 
-    /// <summary>Draws a table where it stands rather than flowing it, whole.</summary>
-    private double DrawStandaloneTable(ComposedPage page, TableBox table, double left, double top, bool furniture)
+    /// <summary>Puts what was drawn since a given point under the text instead of among it.</summary>
+    private void MoveToFurniture(int from)
     {
-        // The table placement machinery draws through the cursor, so it is borrowed by pointing
-        // the cursor at where this table goes and putting the cursor back afterwards.
-        int before = page.Items.Count;
-        double saved = _cursor;
-        ComposedPage? savedPage = _page;
+        List<PageItem> items = Current.Items;
+        for (int i = from; i < items.Count; i++)
+            Current.Furniture.Add(items[i]);
 
-        _page = page;
-        _cursor = top;
-
-        for (int index = 0; index < table.Rows.Count; index++)
-        {
-            DrawRow(table, index, left + table.Offset, table.Rows[index].Height);
-            _cursor += table.Rows[index].Height;
-        }
-
-        double bottom = _cursor;
-        _cursor = saved;
-        _page = savedPage;
-
-        if (!furniture)
-            return bottom;
-
-        for (int i = before; i < page.Items.Count; i++)
-            page.Furniture.Add(page.Items[i]);
-
-        page.Items.RemoveRange(before, page.Items.Count - before);
-        return bottom;
+        items.RemoveRange(from, items.Count - from);
     }
 }

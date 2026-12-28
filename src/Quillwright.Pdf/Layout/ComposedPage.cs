@@ -28,6 +28,12 @@ internal sealed class ComposedPage
     /// <summary>Whether this is the first page of its section.</summary>
     public bool IsSectionStart { get; init; }
 
+    /// <summary>
+    /// Whether the page was only left empty so that the next one is a right-hand or a left-hand
+    /// one. It has no header and no footer, and its section does not count it.
+    /// </summary>
+    public bool IsBlank { get; init; }
+
     /// <summary>What to draw in the body, in painting order.</summary>
     public List<PageItem> Items { get; } = [];
 

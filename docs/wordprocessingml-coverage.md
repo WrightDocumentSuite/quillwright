@@ -27,11 +27,12 @@ by construction — the font descriptors (`panose1`, `sig`, `charset`, `family`,
 `frameset` and its frames), and the whole glossary (`docParts`, `docPart`, `docPartPr`,
 `docPartBody`, and the categories and behaviours under them).
 
-The theme's twelve colours are the one exception: they are read out into `document.Theme` as
-well as copied, because a run that names a theme slot has a name and no value without them.
+The theme's twelve colours and its two font schemes are the one exception: they are read as well as
+copied, because a run that names a theme slot has a name and no value without them. The fonts are
+used by the PDF renderer; the colours are also in `document.Theme`.
 `document.ResolveColor` turns a `WordColor` into what it actually shows as, following the slot
 through the mapping in `w:clrSchemeMapping` and applying `w:themeTint` or `w:themeShade`. The
-rest of the theme — its fonts, fills, line styles and effects — stays bytes.
+rest of the theme — its fills, line styles and effects — stays bytes.
 
 **`settings.xml`.** `CT_Settings` has around ninety optional children in a fixed order, so the
 part is held as its elements in document order rather than modelled one by one; a handful have
