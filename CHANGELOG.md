@@ -6,6 +6,18 @@ Notable changes to Quillwright are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+### Fixed
+
+- A document that `PdfExporter.Render` returned can be joined, redacted and searched before it is
+  saved. Its text came out as other characters, or was not found, with Inkwright 0.3.0.
+
+### Changed
+
+- PDF export now requires Inkwright 0.3.1. When an application also uses `Cellwright.Pdf`, upgrade
+  that to 0.5.3 together with this package.
+
 ## [0.3.3] - 2026-12-29
 
 ### Changed
@@ -230,7 +242,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.0...v0.3.1

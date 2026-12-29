@@ -124,7 +124,7 @@ results of accepting or rejecting revisions in Word.
    full local rehearsal is:
 
    ```powershell
-   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.3
+   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.4
    ```
 
    This requires PowerShell 7, the SDK selected by `global.json`, Git, network access to
@@ -143,7 +143,7 @@ results of accepting or rejecting revisions in Word.
 
    ```bash
    bash ./eng/install-linux-fonts.sh
-   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.3 -SkipTests
+   pwsh ./eng/release.ps1 -ExpectedVersion 0.3.4 -SkipTests
    ```
 
    The script uses `sudo` when the current user is not root. On another distribution, provision
@@ -158,12 +158,12 @@ results of accepting or rejecting revisions in Word.
 5. Create the immutable public tag at that exact commit and push it:
 
    ```bash
-   git tag -a v0.3.3 -m "Quillwright 0.3.3"
-   git push origin v0.3.3
+   git tag -a v0.3.4 -m "Quillwright 0.3.4"
+   git push origin v0.3.4
    ```
 
    Do not move a published release tag.
-6. In the GitHub **Release** workflow, select the `v0.3.3` ref, enter `0.3.3`, and first run with
+6. In the GitHub **Release** workflow, select the `v0.3.4` ref, enter `0.3.4`, and first run with
    **publish** disabled for a publication rehearsal. That run's artifact is not reused by a
    later workflow run.
 
@@ -202,7 +202,7 @@ NuGet.org implements `dotnet nuget delete` as unlisting. With a key supplied thr
 environment variable, repeat this for each affected ID:
 
 ```powershell
-dotnet nuget delete Quillwright 0.3.3 `
+dotnet nuget delete Quillwright 0.3.4 `
   --source https://api.nuget.org/v3/index.json `
   --api-key $env:NUGET_API_KEY `
   --non-interactive
