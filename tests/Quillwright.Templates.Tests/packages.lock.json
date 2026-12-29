@@ -162,7 +162,7 @@
       "quillwright.templates": {
         "type": "Project",
         "dependencies": {
-          "Quillwright": "[0.3.2, )"
+          "Quillwright": "[0.3.3, )"
         }
       },
       "quillwright.templates.generator": {
