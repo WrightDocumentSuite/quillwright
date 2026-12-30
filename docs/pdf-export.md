@@ -90,9 +90,8 @@ open, it means what the stock Office theme puts there — Calibri and Calibri Li
 New Roman for complex scripts. Aptos, which newer versions of Word start from and few servers have,
 is drawn in Calibri or Carlito.
 
-A character its font has no glyph for prints as an empty box. Word looks for another font at that
-point and this renderer does not, so each font reports what it was missing, naming the code points:
-Chinese set in a Latin font is the usual case, and naming a font that covers it is the cure.
+A character the font lacks, such as an emoji, a `✓` or Chinese in Calibri, is drawn with another font,
+as Word does. See [Characters the font lacks](#characters-the-font-lacks).
 
 On a server with no fonts installed, register the faces you ship:
 
@@ -111,6 +110,31 @@ subset-prefixed PostScript names) therefore select the installed Times New Roman
 requested bold/italic variant instead of falling through to a substitute. A Windows compatibility
 fallback also recognises the abbreviated Office filenames (`times*.ttf`, `cour*.ttf`, `arial*.ttf`)
 when Quillwright is consumed with an older pinned Inkwright package.
+
+### Characters the font lacks
+
+Only the missing character changes its font; the words around it keep theirs. The search goes through
+the close faces of the table above, then `FallbackFontFamily`, then the East Asian font the run or the
+theme names, then the
+[general list](https://github.com/WrightDocumentSuite/inkwright/blob/main/docs/layout.md#text-the-font-does-not-cover)
+of Inkwright, where emoji come from Segoe UI Emoji or Noto Emoji. The East Asian font is no earlier
+because it draws Russian and Greek too, as wide as its own signs. Each family is looked for in
+`FontFiles` first, so a server without fonts needs one more line:
+
+```csharp
+options.FontFiles["Noto Emoji"] = "/srv/fonts/NotoEmoji-Regular.ttf";
+```
+
+- **Line breaks and justification** count the letters that get printed.
+- **A line keeps the height of its own font.** Word makes a line taller for a tall emoji, so a page full of
+  them can end elsewhere.
+- **Emoji print in the colour of the text.** A font that holds them only as coloured pictures, such as Noto
+  Color Emoji, is passed over: the text of a PDF page cannot show those.
+- **Skin tones, flags and families** print as their separate parts.
+
+A character drawn with another font is not reported, since the reader sees what the document says. One
+that no font has prints as an empty box, and that is a `ContentSkipped` warning with the font as its
+`Subject` and the code points in its message.
 
 ## What is laid out
 
@@ -411,7 +435,7 @@ policy or a log filter can rely on it. Each subject is reported once per documen
 | `ImageSkipped`, `ImageTranscoded` | the part or the type | See [the formats](#what-is-laid-out) |
 | `ContentSkipped` | `page-borders`, `line-numbers`, `chapter-numbers` | Page setup that prints |
 | | `text-borders`, `emphasis-marks` | Decoration of a run |
-| | the font | Characters that font has no glyph for |
+| | the font | Characters of the text in that font that no available font has |
 | | `field-<name>`, `toc` | A field nobody has computed |
 | | `shapes`, `shape-fill`, `shape-outline`, `arrowheads`, `group-objects` | Parts of a drawing, or one without a size |
 | | the kind of the chart, or `chart`; `chart-details` | A chart that cannot be drawn; labels and lines left off one that can |

@@ -1,6 +1,7 @@
 using Inkwright;
 using Inkwright.Fonts;
 using Quillwright.Model;
+using Quillwright.Pdf.Fonts;
 using Quillwright.Styles;
 
 namespace Quillwright.Pdf.Layout;
@@ -58,7 +59,7 @@ internal sealed class TextMeasurer
 
     private CharacterStyle Build(RunFormat format)
     {
-        PdfFont font = _context.Fonts.Resolve(format);
+        TextFace face = _context.Fonts.Resolve(format);
         double size = format.RightToLeft == true
             ? (format.SizeComplexScript ?? format.Size)?.Points ?? DefaultFontSize
             : format.Size?.Points ?? DefaultFontSize;
@@ -77,14 +78,14 @@ internal sealed class TextMeasurer
         // An explicit w:position offsets on top of whatever the vertical alignment already did.
         rise += format.Position?.Points ?? 0;
 
-        (double ascent, double descent, double lineHeight) = Metrics(font, size);
+        (double ascent, double descent, double lineHeight) = Metrics(face.Font, size);
         PdfColor color = format.Color is null && TextColor is { } inherited
             ? inherited
             : _context.ColorOf(format.Color ?? Primitives.WordColor.Auto, PdfColor.Black);
 
         return new CharacterStyle
         {
-            Font = font,
+            Face = face,
             FontSize = drawSize,
             LineFontSize = size,
             Color = color,

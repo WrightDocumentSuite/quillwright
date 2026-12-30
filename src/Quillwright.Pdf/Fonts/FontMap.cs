@@ -18,6 +18,10 @@ namespace Quillwright.Pdf.Fonts;
 /// <see cref="PdfExportDiagnostics"/> instead of being silently accepted.
 /// </para>
 /// <para>
+/// A character the font lacks is a different matter: it alone is drawn with another font, which
+/// <see cref="TextFace"/> sees to, and Word does the same without telling anyone.
+/// </para>
+/// <para>
 /// A face is embedded once per document however many runs use it, because
 /// <see cref="PdfFontCollection"/> already interns by file path.
 /// </para>
@@ -70,6 +74,8 @@ internal sealed class FontMap
     private readonly PdfExportOptions _options;
     private readonly PdfExportDiagnostics _diagnostics;
     private readonly Dictionary<(string Family, bool Bold, bool Italic), PdfFont> _cache = [];
+    private readonly Dictionary<(string Family, string? EastAsian), string[]> _lookAlikes = [];
+    private readonly PdfFontFallback _fallback;
 
     private readonly DocumentTheme? _theme;
 
@@ -79,11 +85,12 @@ internal sealed class FontMap
         _pdf = pdf;
         _options = options;
         _diagnostics = diagnostics;
+        _fallback = new PdfFontFallback(pdf, new PdfFontFallbackOptions { Locate = FindPath, Subset = options.SubsetFonts });
     }
 
-    /// <summary>The font a run of resolved formatting draws with.</summary>
+    /// <summary>What a run of resolved formatting draws with.</summary>
     /// <param name="format">Character formatting after the whole style chain has been applied.</param>
-    public PdfFont Resolve(RunFormat format)
+    public TextFace Resolve(RunFormat format)
     {
         ArgumentNullException.ThrowIfNull(format);
 
@@ -91,13 +98,19 @@ internal sealed class FontMap
         // complex-script slot names its font and the complex-script toggles its weight.
         if (format.RightToLeft == true)
         {
-            return Resolve(
+            return Face(
                 ComplexFamilyOf(format),
                 format.BoldComplexScript ?? format.Bold == true,
                 format.ItalicComplexScript ?? format.Italic == true);
         }
 
-        return Resolve(FamilyOf(format), format.Bold == true, format.Italic == true);
+        return Face(FamilyOf(format), format.Bold == true, format.Italic == true);
+
+        TextFace Face(string? named, bool bold, bool italic)
+        {
+            string family = FamilyOrDefault(named);
+            return new TextFace(Resolve(family, bold, italic), _fallback, LookAlikesOf(family, EastAsianFamilyOf(format)));
+        }
     }
 
     /// <summary>The font a family and style draw with, after substitution.</summary>
@@ -106,7 +119,7 @@ internal sealed class FontMap
     /// <param name="italic">Whether an italic face is wanted.</param>
     public PdfFont Resolve(string? family, bool bold, bool italic)
     {
-        string wanted = string.IsNullOrWhiteSpace(family) ? _options.FallbackFontFamily : family.Trim();
+        string wanted = FamilyOrDefault(family);
 
         if (_cache.TryGetValue((wanted, bold, italic), out PdfFont? cached))
             return cached;
@@ -149,6 +162,35 @@ internal sealed class FontMap
 
         return string.IsNullOrEmpty(format.FontComplexScript) ? FamilyOf(format) : format.FontComplexScript;
     }
+
+    /// <summary>
+    /// The family the document itself names for Chinese, Japanese and Korean, or
+    /// <see langword="null"/>. What the stock theme puts there is no use: it says nothing about which
+    /// of the three the text is.
+    /// </summary>
+    private string? EastAsianFamilyOf(RunFormat format) =>
+        format.FontEastAsiaTheme is { Length: > 0 } theme ? _theme?.Font(theme) : format.FontEastAsia;
+
+    /// <summary>
+    /// Where to look first for a character a family lacks. The East Asian family comes last, because
+    /// it draws Russian and Greek too, as wide as its own signs.
+    /// </summary>
+    private string[] LookAlikesOf(string family, string? eastAsian)
+    {
+        if (!_lookAlikes.TryGetValue((family, eastAsian), out string[]? lookAlikes))
+        {
+            lookAlikes = [.. Substitutes.GetValueOrDefault(family) ?? [], _options.FallbackFontFamily];
+            if (!string.IsNullOrWhiteSpace(eastAsian))
+                lookAlikes = [.. lookAlikes, eastAsian];
+
+            _lookAlikes[(family, eastAsian)] = lookAlikes;
+        }
+
+        return lookAlikes;
+    }
+
+    private string FamilyOrDefault(string? family) =>
+        string.IsNullOrWhiteSpace(family) ? _options.FallbackFontFamily : family.Trim();
 
     private string ThemeFamily(string slot) => _theme?.Font(slot) ?? slot switch
     {
@@ -199,14 +241,11 @@ internal sealed class FontMap
     }
 
     /// <summary>Embeds a face from the caller's own files or from the machine, or answers null.</summary>
-    private PdfFont? Embed(string family, bool bold, bool italic)
-    {
-        if (FindFile(family, bold, italic) is { } path)
-            return _pdf.Fonts.Embed(path, _options.SubsetFonts);
+    private PdfFont? Embed(string family, bool bold, bool italic) =>
+        FindPath(family, bold, italic) is { } path ? _pdf.Fonts.Embed(path, _options.SubsetFonts) : null;
 
-        string? system = FindSystemFont(family, bold, italic);
-        return system is null ? null : _pdf.Fonts.Embed(system, _options.SubsetFonts);
-    }
+    private string? FindPath(string family, bool bold, bool italic) =>
+        FindFile(family, bold, italic) ?? FindSystemFont(family, bold, italic);
 
     /// <summary>
     /// Resolves installed Office faces while remaining compatible with Inkwright releases that

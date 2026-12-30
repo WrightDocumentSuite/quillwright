@@ -4,7 +4,22 @@ Notable changes to Quillwright are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) within the limits of the pre-1.0 API.
 
-## [Unreleased]
+## [0.3.5] - 2026-12-31
+
+### Changed
+
+- **PDF export draws a character the text's font lacks with another font**, as Word does: emoji, `✓` or
+  Chinese in Calibri and Arial. They came out as boxes, with a warning. The
+  [warning](docs/pdf-export.md#characters-the-font-lacks) now names only what no font has.
+- Text typed in Wingdings, Webdings and Symbol can be searched and copied from the PDF as it was typed.
+- PDF export now requires Inkwright 0.3.2. When an application also uses `Cellwright.Pdf`, upgrade
+  that to 0.5.4 together with this package. `System.Security.Cryptography.Pkcs` must be 10.0.16 or later.
+
+### Fixed
+
+- Small capitals in a justified paragraph are spread over the line like the rest of it. The space
+  went after them in one piece.
+- An accent in small capitals is as small as its letter.
 
 ## [0.3.4] - 2026-12-30
 
@@ -242,7 +257,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.1...v0.3.2

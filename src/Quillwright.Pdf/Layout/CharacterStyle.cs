@@ -1,8 +1,8 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text;
 using Inkwright;
 using Inkwright.Fonts;
+using Quillwright.Pdf.Fonts;
 using Quillwright.Styles;
 
 namespace Quillwright.Pdf.Layout;
@@ -44,8 +44,8 @@ internal enum TextLoss
 /// </remarks>
 internal sealed class CharacterStyle
 {
-    /// <summary>The font to draw with.</summary>
-    public required PdfFont Font { get; init; }
+    /// <summary>The font to draw with, and the ones that help it out.</summary>
+    public required TextFace Face { get; init; }
 
     /// <summary>The size in points, already reduced for a superscript or a subscript.</summary>
     public required double FontSize { get; init; }
@@ -108,118 +108,69 @@ internal sealed class CharacterStyle
     public TextLoss Losses { get; init; }
 
     /// <summary>
-    /// The characters that stand in for the ones the font lacks and nobody would miss: a hyphen for
-    /// the hyphen that does not break, a plain space for a thin one, nothing for a mark that only
-    /// steers the layout. Word does the same, so none of this is a substitution to report.
+    /// The text as it is drawn: capitals where the style asks for them, cut wherever the font or the
+    /// size changes. Nobody would miss what is replaced on the way, such as the hyphen that does not
+    /// break by a plain one or a mark that only steers the layout by nothing.
     /// </summary>
-    /// <remarks>
-    /// Calibri and Arial have no glyph for U+2011, which is what <c>w:noBreakHyphen</c> stands for,
-    /// and a font answers a character it lacks with an empty box.
-    /// </remarks>
     /// <param name="text">The text as the document holds it.</param>
-    public string Printable(string text)
+    public IReadOnlyList<StyledPiece> Pieces(string text)
     {
-        bool symbols = _symbols ??= Font.Supports(0xF061) && !Font.Supports('a');
-        if (!symbols && text.AsSpan().IndexOfAny(Replaceable) < 0 && text.AsSpan().IndexOfAnyInRange('\uD800', '\uF0FF') < 0)
-            return text;
+        if (text.Length == 0)
+            return [];
 
-        var printable = new StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
+        if (!SmallCaps)
+            return [.. Sized(Caps ? text.ToUpperInvariant() : text, FontSize)];
+
+        // Small capitals draw the lower-case letters as capitals of a smaller size.
+        List<StyledPiece> pieces = [];
+        int start = 0;
+        bool small = false;
+        for (int i = 0; i < text.Length;)
         {
-            char c = text[i];
-            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            _ = Rune.DecodeFromUtf16(text.AsSpan(i), out Rune rune, out int length);
+
+            // An accent belongs to the letter before it, whatever size that has.
+            bool next = Rune.IsLower(rune) || (small && Rune.GetUnicodeCategory(rune) is
+                UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
+            if (next != small)
             {
-                printable.Append(c).Append(text[++i]);
-                continue;
+                Close(i);
+                (start, small) = (i, next);
             }
 
-            // Half of a surrogate pair is not a character, and no font can be asked for one.
-            if (char.IsSurrogate(c))
-                printable.Append('\uFFFD');
-            else if (Font.Supports(c))
-                printable.Append(c);
-            else
-                printable.Append(StandIn(c));
+            i += length;
         }
 
-        return printable.ToString();
-    }
+        Close(text.Length);
+        return pieces;
 
-    private ReadOnlySpan<char> StandIn(char c)
-    {
-        // A symbol font keeps its glyphs in the private use area, and text typed in it may be
-        // stored as the plain letters instead. The built-in Symbol font has them the other way round.
-        if (c is '\u00A0')
-            return Font.Supports(' ') ? " " : Font.Supports(0xF020) ? "\uF020" : "\u00A0";
-        if (c is >= ' ' and < '\u0100' && Font.Supports(0xF000 + c))
-            return new[] { (char)(0xF000 + c) };
-        if (c is >= '\uF020' and <= '\uF0FF' && Font is Standard14PdfFont { Metrics.Name: "Symbol" } && Font.Supports(c - 0xF000))
-            return new[] { (char)(c - 0xF000) };
-
-        return c switch
+        void Close(int end)
         {
-            '\u2010' or '\u2011' => "-",
-            _ when char.GetUnicodeCategory(c) == UnicodeCategory.SpaceSeparator && Font.Supports('\u00A0') => "\u00A0",
-            _ when char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator
-                or UnicodeCategory.ParagraphSeparator => default,
-            _ => new[] { c },
-        };
+            if (end > start)
+                pieces.AddRange(Sized(text[start..end].ToUpperInvariant(), small ? SmallCapsSize : FontSize));
+        }
     }
-
-    /// <summary>
-    /// The characters worth asking the font about before they are drawn, beside the surrogates and
-    /// the private use area, which are looked for as a range.
-    /// </summary>
-    private static readonly SearchValues<char> Replaceable = SearchValues.Create(
-        "\u061C\u180E\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u200B\u200C" +
-        "\u200D\u200E\u200F\u2010\u2011\u2028\u2029\u202A\u202B\u202C\u202D\u202E\u202F\u205F\u2060\u2061\u2062\u2063" +
-        "\u2064\u2066\u2067\u2068\u2069\u3000\uFEFF");
-
-    private bool? _symbols;
 
     /// <summary>The width of a string in points, spacing and scaling included.</summary>
     /// <param name="text">The text to measure.</param>
     public double Measure(ReadOnlySpan<char> text)
     {
-        if (text.IsEmpty)
-            return 0;
+        double width = 0;
+        foreach (StyledPiece piece in Pieces(text.ToString()))
+            width += piece.Font.Measure(piece.Text, piece.Size) + (CharacterSpacing * piece.Font.CountCodes(piece.Text));
 
-        // Small capitals draw lower-case letters as capitals at a reduced size, so their advances
-        // come from a different size than the rest of the run and cannot be measured in one go.
-        string printable = Printable(text.ToString());
-        if (SmallCaps)
-            return MeasureSmallCaps(printable);
-
-        string shaped = Caps ? printable.ToUpperInvariant() : printable;
-        double width = Font.Measure(shaped, FontSize) + (CharacterSpacing * CountGlyphs(shaped));
         return width * HorizontalScale;
     }
 
     /// <summary>The size small capitals are drawn at, which Word sets to four fifths of the text.</summary>
     public double SmallCapsSize => FontSize * 0.8;
 
-    private double MeasureSmallCaps(ReadOnlySpan<char> text)
-    {
-        double width = 0;
-        foreach (char c in text)
-        {
-            char upper = char.ToUpperInvariant(c);
-            double size = char.IsLower(c) ? SmallCapsSize : FontSize;
-            width += Font.Measure(upper.ToString(), size) + CharacterSpacing;
-        }
-
-        return width * HorizontalScale;
-    }
-
-    private static int CountGlyphs(string text)
-    {
-        int count = 0;
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (!char.IsLowSurrogate(text[i]))
-                count++;
-        }
-
-        return count;
-    }
+    private IEnumerable<StyledPiece> Sized(string text, double size) =>
+        Face.Pieces(text).Select(piece => new StyledPiece(piece.Font, size, piece.Text));
 }
+
+/// <summary>A stretch of text drawn with one font at one size.</summary>
+/// <param name="Font">The font.</param>
+/// <param name="Size">The size in points.</param>
+/// <param name="Text">The characters to show.</param>
+internal readonly record struct StyledPiece(PdfFont Font, double Size, string Text);

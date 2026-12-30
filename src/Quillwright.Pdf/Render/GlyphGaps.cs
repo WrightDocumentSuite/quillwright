@@ -1,65 +1,53 @@
 using System.Globalization;
 using System.Text;
 using Inkwright.Fonts;
+using Quillwright.Pdf.Layout;
 
 namespace Quillwright.Pdf.Render;
 
-/// <summary>
-/// The characters the text drew and its font did not have.
-/// </summary>
+/// <summary>The characters that were drawn and that no font has.</summary>
 /// <remarks>
-/// A font answers a character it lacks with an empty box, and the page then looks finished while a
-/// word on it cannot be read. Word finds another font for such a character; this renderer does not,
-/// so it says which characters they were. They are gathered over the whole render because one line
-/// naming all of them is worth more than one line naming the first.
+/// They print as empty boxes, and the page then looks finished while a word on it cannot be read. They
+/// are gathered over the whole render because one line naming all of them is worth more than one line
+/// naming the first.
 /// </remarks>
 internal sealed class GlyphGaps
 {
     /// <summary>How many characters a warning spells out before it only counts them.</summary>
     private const int Shown = 8;
 
-    private readonly Dictionary<PdfFont, Coverage> _fonts = [];
+    private readonly Dictionary<PdfFont, SortedSet<int>> _missing = [];
 
     /// <summary>Notes what is missing from a piece of text about to be drawn.</summary>
-    /// <param name="font">The font it is drawn with.</param>
-    /// <param name="text">The characters, after the ones with a stand-in have been replaced.</param>
-    public void Note(PdfFont font, string text)
+    /// <param name="piece">The piece, with the font chosen for it.</param>
+    public void Note(StyledPiece piece)
     {
-        if (!_fonts.TryGetValue(font, out Coverage? coverage))
-            _fonts[font] = coverage = new Coverage(CoversAscii(font));
-
-        // Almost all text is letters every text font has, and those need no second look.
-        int start = coverage.Ascii ? text.AsSpan().IndexOfAnyExceptInRange(' ', '~') : 0;
-        if (start < 0)
-            return;
-
-        for (int i = start; i < text.Length; i++)
+        foreach (Rune rune in piece.Text.EnumerateRunes())
         {
-            int codePoint = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])
-                ? char.ConvertToUtf32(text[i], text[++i])
-                : text[i];
+            if (rune.Value == ' ' || piece.Font.Supports(rune.Value))
+                continue;
 
-            if (coverage.Seen.Add(codePoint) && IsVisible(codePoint) && !font.Supports(codePoint))
-                coverage.Missing.Add(codePoint);
+            if (!_missing.TryGetValue(piece.Font, out SortedSet<int>? characters))
+                _missing[piece.Font] = characters = [];
+
+            characters.Add(rune.Value);
         }
     }
 
-    /// <summary>Says what was missing, one warning for each font.</summary>
+    /// <summary>Says what was missing, one warning for each font the text was set in.</summary>
     /// <param name="diagnostics">Where to say it.</param>
     public void Report(PdfExportDiagnostics diagnostics)
     {
-        foreach ((PdfFont font, Coverage coverage) in _fonts)
+        foreach ((PdfFont font, SortedSet<int> characters) in _missing)
         {
-            if (coverage.Missing.Count == 0)
-                continue;
-
+            (string one, string many) = font is Standard14PdfFont ? ("a question mark", "question marks") : ("an empty box", "empty boxes");
             var message = new StringBuilder()
-                .Append(CultureInfo.InvariantCulture, $"The font '{font.BaseFont}' has no glyph for {coverage.Missing.Count} ")
-                .Append(coverage.Missing.Count == 1 ? "character of the text, which prints as an empty box: "
-                    : "characters of the text, which print as empty boxes: ")
-                .AppendJoin(", ", coverage.Missing.Take(Shown).Select(Name));
+                .Append(CultureInfo.InvariantCulture, $"No available font has a glyph for {characters.Count} ")
+                .Append(characters.Count == 1 ? $"character of the text in '{font.BaseFont}', which prints as {one}: "
+                    : $"characters of the text in '{font.BaseFont}', which print as {many}: ")
+                .AppendJoin(", ", characters.Take(Shown).Select(Name));
 
-            if (coverage.Missing.Count > Shown)
+            if (characters.Count > Shown)
                 message.Append(", \u2026");
 
             diagnostics.Add(PdfExportWarningKind.ContentSkipped, message.Append('.').ToString(), font.BaseFont);
@@ -68,34 +56,4 @@ internal sealed class GlyphGaps
 
     private static string Name(int codePoint) =>
         string.Create(CultureInfo.InvariantCulture, $"U+{codePoint:X4}");
-
-    private static bool CoversAscii(PdfFont font)
-    {
-        for (int c = '!'; c <= '~'; c++)
-        {
-            if (!font.Supports(c))
-                return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>Whether a character is one a reader would look for on the page.</summary>
-    private static bool IsVisible(int codePoint) =>
-        codePoint is not (>= 0xFE00 and <= 0xFE0F) and not (>= 0xE0100 and <= 0xE01EF) &&
-        CharUnicodeInfo.GetUnicodeCategory(codePoint) is not (
-            UnicodeCategory.Control or
-            UnicodeCategory.Format or
-            UnicodeCategory.SpaceSeparator or
-            UnicodeCategory.LineSeparator or
-            UnicodeCategory.ParagraphSeparator);
-
-    private sealed class Coverage(bool ascii)
-    {
-        public bool Ascii { get; } = ascii;
-
-        public HashSet<int> Seen { get; } = [];
-
-        public SortedSet<int> Missing { get; } = [];
-    }
 }

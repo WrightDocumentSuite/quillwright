@@ -55,13 +55,11 @@ internal sealed partial class ItemPainter
         TextFragment fragment, double x, double baseline, double extraSpace, TagRef? tag, bool marked = true)
     {
         CharacterStyle style = fragment.Style;
-        string shown = style.Printable(fragment.Shown);
-        string text = style.Caps || style.SmallCaps ? shown.ToUpperInvariant() : shown;
-        if (text.Length == 0)
+        IReadOnlyList<StyledPiece> pieces = style.Pieces(fragment.Shown);
+        if (pieces.Count == 0)
             return;
 
-        _context.Glyphs.Note(style.Font, text);
-        if (style.Losses != TextLoss.None && !string.IsNullOrWhiteSpace(text))
+        if (style.Losses != TextLoss.None && !string.IsNullOrWhiteSpace(fragment.Shown))
             Losses.OfText(_context.Diagnostics, style.Losses);
 
         double width = fragment.Width + (extraSpace * fragment.SpaceCount);
@@ -70,7 +68,7 @@ internal sealed partial class ItemPainter
         // An equation opens one marked-content sequence round the whole of itself, so the runs
         // inside it must not each open another.
         int mcid = marked ? BeginTag(tag) : -1;
-        _canvas.Save().BeginText().FillColor(style.Color).Font(style.Font, style.FontSize);
+        _canvas.Save().BeginText().FillColor(style.Color).Font(pieces[0].Font, pieces[0].Size);
 
         if (style.HorizontalScale is not 1)
             _canvas.HorizontalScale(style.HorizontalScale * 100);
@@ -81,10 +79,15 @@ internal sealed partial class ItemPainter
         double y = _geometry.ToPdfY(baseline) + style.Rise;
         _canvas.TextMatrix(PdfMatrix.Translation(x, y));
 
-        if (style.SmallCaps)
-            ShowSmallCaps(shown, style);
-        else
-            Show(text, style, extraSpace);
+        // Each piece goes on where the one before it ended, so only the font changes between them.
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            if (i > 0)
+                _canvas.Font(pieces[i].Font, pieces[i].Size);
+
+            _context.Glyphs.Note(pieces[i]);
+            Show(pieces[i], extraSpace);
+        }
 
         _canvas.EndText().Restore();
         if (marked)
@@ -199,19 +202,20 @@ internal sealed partial class ItemPainter
         });
 
     /// <summary>
-    /// Shows a string, spreading justification across its spaces. The adjustment goes into a
+    /// Shows a piece of text, spreading justification across its spaces. The adjustment goes into a
     /// positioned-text array rather than into the word-spacing operator, because word spacing only
     /// affects the single byte 32 and an embedded font is addressed two bytes at a time.
     /// </summary>
-    private void Show(string text, CharacterStyle style, double extraSpace)
+    private void Show(StyledPiece piece, double extraSpace)
     {
+        string text = piece.Text;
         if (extraSpace <= 0 || !text.Contains(' ', StringComparison.Ordinal))
         {
             _canvas.ShowText(text);
             return;
         }
 
-        double adjustment = -extraSpace * 1000 / style.FontSize;
+        double adjustment = -extraSpace * 1000 / piece.Size;
         List<PdfValue> parts = [];
         int start = 0;
 
@@ -220,36 +224,14 @@ internal sealed partial class ItemPainter
             if (text[i] != ' ')
                 continue;
 
-            parts.Add(PdfValue.String(style.Font.Encode(text[start..(i + 1)])));
+            parts.Add(PdfValue.String(piece.Font.Encode(text[start..(i + 1)])));
             parts.Add(PdfValue.Number(adjustment));
             start = i + 1;
         }
 
         if (start < text.Length)
-            parts.Add(PdfValue.String(style.Font.Encode(text[start..])));
+            parts.Add(PdfValue.String(piece.Font.Encode(text[start..])));
 
         _canvas.ShowTextAdjusted(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(parts));
-    }
-
-    /// <summary>
-    /// Shows text as small capitals: every letter is a capital, and the ones that were lower case
-    /// are drawn smaller. Switching size ends the run, so the text is shown in alternating groups.
-    /// </summary>
-    private void ShowSmallCaps(string text, CharacterStyle style)
-    {
-        int start = 0;
-        bool small = text.Length > 0 && char.IsLower(text[0]);
-
-        for (int i = 1; i <= text.Length; i++)
-        {
-            bool next = i < text.Length && char.IsLower(text[i]);
-            if (i < text.Length && next == small)
-                continue;
-
-            string part = text[start..i].ToUpperInvariant();
-            _canvas.Font(style.Font, small ? style.SmallCapsSize : style.FontSize).ShowText(part);
-            start = i;
-            small = next;
-        }
     }
 }

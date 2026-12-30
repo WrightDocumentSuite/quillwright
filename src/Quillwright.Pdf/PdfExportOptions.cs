@@ -15,13 +15,16 @@ public sealed class PdfExportOptions
 
     /// <summary>
     /// The family used when a run names a font this machine does not have and no substitute in
-    /// the chain matches either.
+    /// the chain matches either. Characters a font lacks are looked for in it too, before the
+    /// general fonts.
     /// </summary>
     public string FallbackFontFamily { get; set; } = "Arial";
 
     /// <summary>
     /// Extra font files to draw with, keyed by family name. They are consulted before the
     /// machine's own fonts, which is how a server with no fonts installed still renders correctly.
+    /// The same holds for the fonts that lend a character the text's own font lacks, so a file for
+    /// <c>Segoe UI Emoji</c> brings the emoji.
     /// </summary>
     /// <remarks>
     /// The value is the path of a TrueType or OpenType file. Give one entry per face and name the

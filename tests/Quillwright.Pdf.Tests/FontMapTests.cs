@@ -90,7 +90,7 @@ public sealed class FontMapTests
 
         using (pdf)
         {
-            PdfFont themed = map.Resolve(RunFormat.Default with { FontAsciiTheme = "minorHAnsi" });
+            PdfFont themed = map.Resolve(RunFormat.Default with { FontAsciiTheme = "minorHAnsi" }).Font;
             PdfFont named = map.Resolve("Calibri", bold: false, italic: false);
             Assert.Same(named, themed);
         }
