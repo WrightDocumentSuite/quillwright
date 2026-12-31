@@ -47,6 +47,10 @@ internal sealed class Rendered : IDisposable
 
     public IReadOnlyList<PdfLetter> Letters(int page = 0) => Document.Pages[page].ExtractLetters();
 
+    /// <summary>The operators that draw a page.</summary>
+    /// <param name="page">The page, from zero.</param>
+    public string Content(int page = 0) => System.Text.Encoding.Latin1.GetString(Document.Pages[page].GetContent());
+
     /// <summary>
     /// The lines of a page as a reader sees them, top down.
     /// </summary>

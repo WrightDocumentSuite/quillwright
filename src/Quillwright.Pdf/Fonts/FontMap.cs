@@ -109,7 +109,11 @@ internal sealed class FontMap
         TextFace Face(string? named, bool bold, bool italic)
         {
             string family = FamilyOrDefault(named);
-            return new TextFace(Resolve(family, bold, italic), _fallback, LookAlikesOf(family, EastAsianFamilyOf(format)));
+            return new TextFace(Resolve(family, bold, italic), _fallback, LookAlikesOf(family, EastAsianFamilyOf(format)))
+            {
+                Bold = bold,
+                Italic = italic,
+            };
         }
     }
 

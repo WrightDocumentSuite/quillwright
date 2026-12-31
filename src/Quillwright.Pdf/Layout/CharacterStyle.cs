@@ -157,10 +157,15 @@ internal sealed class CharacterStyle
     {
         double width = 0;
         foreach (StyledPiece piece in Pieces(text.ToString()))
-            width += piece.Font.Measure(piece.Text, piece.Size) + (CharacterSpacing * piece.Font.CountCodes(piece.Text));
+            width += Measure(piece);
 
-        return width * HorizontalScale;
+        return width;
     }
+
+    /// <summary>The width of one piece in points, spacing and scaling included.</summary>
+    /// <param name="piece">A piece of the text of this style.</param>
+    public double Measure(StyledPiece piece) =>
+        (piece.Font.Measure(piece.Text, piece.Size) + (CharacterSpacing * piece.Font.CountCodes(piece.Text))) * HorizontalScale;
 
     /// <summary>The size small capitals are drawn at, which Word sets to four fifths of the text.</summary>
     public double SmallCapsSize => FontSize * 0.8;

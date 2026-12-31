@@ -51,12 +51,71 @@ public sealed class FontFallbackTests : IDisposable
             (expected, actual) => Math.Abs(expected - actual) < 0.02);
     }
 
+    /// <summary>What Word writes for SimSun in bold: the outline drawn as well, 1/35 of the size wide.</summary>
+    [Theory]
+    [InlineData("", false, false)]
+    [InlineData("<w:b/>", true, false)]
+    [InlineData("<w:i/>", false, true)]
+    [InlineData("<w:b/><w:i/>", true, true)]
+    public void AFontWithoutABoldOrItalicFaceIsMadeToLookIt(string properties, bool bold, bool italic)
+    {
+        using Rendered rendered = Render(Line("Plain", Body + properties + "<w:sz w:val=\"28\"/>"));
+
+        Assert.Equal(bold, rendered.Content().Contains("0.4 w", StringComparison.Ordinal));
+        Assert.Equal(bold, rendered.Content().Contains("2 Tr", StringComparison.Ordinal));
+        Assert.Equal(italic, rendered.Content().Contains("1 0 0.333333 1 ", StringComparison.Ordinal));
+        Assert.Equal("Plain", rendered.Text().Trim());
+    }
+
+    [Theory]
+    [InlineData("Body Bold", "<w:b/>")]
+    [InlineData("Body Italic", "<w:i/>")]
+    [InlineData("Body Bold Italic", "<w:b/><w:i/>")]
+    public void AFontThatHasTheFaceIsDrawnAsItIs(string face, string properties)
+    {
+        _fonts.Install(_options, face, Latin);
+
+        using Rendered rendered = Render(Line("Plain", Body + properties));
+
+        Assert.DoesNotContain("Tr", rendered.Content(), StringComparison.Ordinal);
+        Assert.DoesNotContain("0.333333", rendered.Content(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The emoji font has one face, so the emoji alone is slanted, and nothing moves for it.</summary>
+    [Theory]
+    [InlineData("", 1, 0, 1)]
+    [InlineData("<w:smallCaps/>", 0.8, 0, 1)]
+    [InlineData("<w:spacing w:val=\"40\"/>", 1, 2, 1)]
+    [InlineData("<w:w w:val=\"150\"/>", 1, 0, 1.5)]
+    public void OnlyThePiecesThatNeedItAreImitated(string properties, double small, double spacing, double scale)
+    {
+        _fonts.Install(_options, "Body Bold Italic", Latin);
+
+        using Rendered rendered = Render(Line("ab😀👍cd", Body + "<w:b/><w:i/>" + properties));
+
+        string[] drawing =
+        [
+            .. rendered.Content().Split('\n').Where(line => line.EndsWith("Tr", StringComparison.Ordinal) || line.EndsWith("Tm", StringComparison.Ordinal))
+                .Select(line => line.StartsWith("1 0 0.333333 1 ", StringComparison.Ordinal) ? "slant" : line.StartsWith("1 0 0 1 ", StringComparison.Ordinal) ? "upright" : line),
+        ];
+        Assert.Equal(["upright", "slant", "2 Tr", "upright", "0 Tr"], drawing);
+
+        double letter = ((6.6 * small) + spacing) * scale, emoji = (13.2 + spacing) * scale;
+        IReadOnlyList<PdfLetter> letters = rendered.Letters();
+        Assert.Equal(
+            new[] { letter, letter, emoji, emoji, letter },
+            letters.Zip(letters.Skip(1), (left, right) => right.Origin.X - left.Origin.X),
+            (expected, actual) => Math.Abs(expected - actual) < 0.02);
+    }
+
     /// <summary>The last word of a justified line ends at the margin, whatever was drawn before it.</summary>
     [Theory]
     [InlineData("")]
     [InlineData("<w:smallCaps/>")]
+    [InlineData("<w:i/>")]
     public void AJustifiedLineReachesTheMarginAroundAnEmoji(string properties)
     {
+        _fonts.Install(_options, "Body Italic", Latin);
         string text = string.Concat(Enumerable.Repeat("words and 😀 more ", 12));
 
         using Rendered rendered = Render(Markup.Paragraph(Markup.Text(text, Body + properties), "<w:jc w:val=\"both\"/>"));

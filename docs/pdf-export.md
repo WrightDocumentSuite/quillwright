@@ -111,6 +111,17 @@ requested bold/italic variant instead of falling through to a substitute. A Wind
 fallback also recognises the abbreviated Office filenames (`times*.ttf`, `cour*.ttf`, `arial*.ttf`)
 when Quillwright is consumed with an older pinned Inkwright package.
 
+A font is found by its name in any language: 宋体 is SimSun, ＭＳ Ｐゴシック is MS PGothic. All fonts of a `.ttc`
+file are found when it is installed; one registered in `FontFiles` gives its first font.
+
+### Bold and italic without a face
+
+SimSun, MS Gothic and Gulim have no bold face, and Tahoma has no italic one. Word imitates what is missing,
+and so does the export: bold letters get a line of their own colour along the outline, 1/35 of the size
+wide, and italic ones lean by a third. These are the figures Word writes into its own PDF files. A piece
+drawn with [another font](#characters-the-font-lacks), such as an emoji in bold Calibri, is treated the same way.
+To have a real face used instead, register it under a name such as `Tahoma Italic` in `FontFiles`.
+
 ### Characters the font lacks
 
 Only the missing character changes its font; the words around it keep theirs. The search goes through

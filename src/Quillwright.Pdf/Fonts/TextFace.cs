@@ -37,6 +37,30 @@ internal sealed class TextFace
     /// <summary>The font the text is set in, which decides how tall its lines are.</summary>
     public PdfFont Font { get; }
 
+    /// <summary>Whether the text is to look bold.</summary>
+    public bool Bold { get; init; }
+
+    /// <summary>Whether the text is to look slanted.</summary>
+    public bool Italic { get; init; }
+
+    /// <summary>
+    /// Whether a font has to be thickened, and whether it has to be slanted, to look as the text asks.
+    /// SimSun and MS Gothic have no bold face, Tahoma has no italic one, and Word imitates them.
+    /// </summary>
+    /// <param name="font">The font of a piece of the text.</param>
+    public (bool Bold, bool Italic) Imitate(PdfFont font)
+    {
+        if (!(Bold || Italic) || font is not EmbeddedTrueTypeFont { Program: { } program })
+            return (false, false);
+
+        string name = program.PostScriptName;
+        return (
+            Bold && program.Weight < 600 && !Says("Bold") && !Says("Black") && !Says("Heavy"),
+            Italic && program.ItalicAngle == 0 && !Says("Italic") && !Says("Oblique"));
+
+        bool Says(string style) => name.Contains(style, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The text cut into pieces of one font each. There are none when it shows nothing.</summary>
     /// <param name="text">The text to draw.</param>
     public IReadOnlyList<PdfTextPiece> Pieces(string text)

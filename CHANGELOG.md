@@ -4,6 +4,18 @@ Notable changes to Quillwright are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) within the limits of the pre-1.0 API.
 
+## [0.3.6] - 2026-12-31
+
+### Changed
+
+- **Bold and italic are imitated in PDF where the font has no such face**, as in Word: bold SimSun, MS Gothic
+  or Impact, italic Tahoma, a bold `✓`. They printed as plain text. See
+  [Bold and italic without a face](docs/pdf-export.md#bold-and-italic-without-a-face).
+- Fonts are found by their names in Chinese, Japanese and Korean, such as 宋体 or ＭＳ Ｐゴシック, and so is every
+  font of a `.ttc` file. The text printed in Arial, and its Chinese characters in SimSun.
+- PDF export now requires Inkwright 0.3.3. When an application also uses `Cellwright.Pdf`, upgrade
+  that to 0.5.5 together with this package.
+
 ## [0.3.5] - 2026-12-31
 
 ### Changed
@@ -257,7 +269,8 @@ Notable changes to Quillwright are recorded here. The format follows
 - Prepared the first standalone public snapshot and NuGet packages under Apache-2.0.
 - Re-measured published benchmarks and corrected package metadata and documentation.
 
-[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/WrightDocumentSuite/quillwright/compare/v0.3.2...v0.3.3

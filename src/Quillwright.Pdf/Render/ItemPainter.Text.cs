@@ -1,4 +1,5 @@
 using Inkwright;
+using Inkwright.Content;
 using Inkwright.Cos;
 using Quillwright.Pdf.Layout;
 using Quillwright.Styles;
@@ -11,6 +12,12 @@ namespace Quillwright.Pdf.Render;
 /// </summary>
 internal sealed partial class ItemPainter
 {
+    /// <summary>The width of the line that imitates a bold face, by the size of the text. It is Word's.</summary>
+    private const double Thickening = 1.0 / 35;
+
+    /// <summary>How far an imitated italic leans to the right for each point up. It is Word's.</summary>
+    private const double Slant = 1.0 / 3;
+
     private void PaintFieldText(PageFieldFragment field, double x, double baseline, TagRef? tag)
     {
         string text = _resolveField(field);
@@ -68,7 +75,7 @@ internal sealed partial class ItemPainter
         // An equation opens one marked-content sequence round the whole of itself, so the runs
         // inside it must not each open another.
         int mcid = marked ? BeginTag(tag) : -1;
-        _canvas.Save().BeginText().FillColor(style.Color).Font(pieces[0].Font, pieces[0].Size);
+        _canvas.Save().BeginText().FillColor(style.Color);
 
         if (style.HorizontalScale is not 1)
             _canvas.HorizontalScale(style.HorizontalScale * 100);
@@ -76,17 +83,25 @@ internal sealed partial class ItemPainter
         if (style.CharacterSpacing is not 0)
             _canvas.CharSpacing(style.CharacterSpacing);
 
-        double y = _geometry.ToPdfY(baseline) + style.Rise;
-        _canvas.TextMatrix(PdfMatrix.Translation(x, y));
-
-        // Each piece goes on where the one before it ended, so only the font changes between them.
+        (double left, double bottom) = (x, _geometry.ToPdfY(baseline) + style.Rise);
+        (bool Bold, bool Italic) drawn = default;
         for (int i = 0; i < pieces.Count; i++)
         {
-            if (i > 0)
-                _canvas.Font(pieces[i].Font, pieces[i].Size);
+            _canvas.Font(pieces[i].Font, pieces[i].Size);
+            (bool Bold, bool Italic) imitated = style.Face.Imitate(pieces[i].Font);
+
+            // Each piece goes on where the one before it ended, so its place is stated only when the
+            // slant changes.
+            if (i == 0 || imitated.Italic != drawn.Italic)
+                _canvas.TextMatrix(new PdfMatrix(1, 0, imitated.Italic ? Slant : 0, 1, left, bottom));
+            if (imitated.Bold || drawn.Bold)
+                Thicken(style, pieces[i], imitated.Bold);
 
             _context.Glyphs.Note(pieces[i]);
             Show(pieces[i], extraSpace);
+            left += style.Measure(pieces[i]) +
+                (Math.Max(0, extraSpace) * pieces[i].Text.Count(c => c == ' ') * style.HorizontalScale);
+            drawn = imitated;
         }
 
         _canvas.EndText().Restore();
@@ -94,6 +109,15 @@ internal sealed partial class ItemPainter
             EndTag(tag, mcid);
 
         PaintTextDecoration(fragment, x, baseline, width);
+    }
+
+    /// <summary>Makes the letters that follow bold by drawing a line along their outlines, or stops it.</summary>
+    private void Thicken(CharacterStyle style, StyledPiece piece, bool bold)
+    {
+        if (bold)
+            _canvas.StrokeColor(style.Color).LineWidth(piece.Size * Thickening).LineJoin(PdfLineJoin.Round);
+
+        _canvas.TextRenderMode(bold ? PdfTextRenderMode.FillStroke : PdfTextRenderMode.Fill);
     }
 
     private void PaintTextBackground(TextFragment fragment, double x, double baseline, double width)
